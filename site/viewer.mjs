@@ -13,6 +13,8 @@ const views = [...document.querySelectorAll('[data-angle]')];
 const messages = [element('message1'), element('message2')];
 const spacing = element('spacing');
 const spacingValue = element('spacing-value');
+const empty = element('empty');
+const exhibit = stage.closest('.exhibit');
 const color = element('color');
 const resetColor = element('reset-color');
 const cycleInput = element('cycle');
@@ -32,6 +34,11 @@ const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const wrap = yaw => ((yaw % 360) + 360) % 360;
 const shortest = (from, to) => wrap(to - from + 180) - 180;
 
+function updateRange(input, value) {
+  input.value = value;
+  input.style.setProperty('--progress', `${value / Number(input.max) * 100}%`);
+}
+
 function render() {
   frame = 0;
   renderer.draw(camera);
@@ -39,15 +46,17 @@ function render() {
   const front = yaw === 0 && camera.pitch === 0;
   const side = yaw === 90 && camera.pitch === 0;
   const degrees = Math.round(yaw) % 360;
-  const label = front ? 'Front view' : side ? 'Side view' : 'Orthographic view';
+  const label = front ? 'Front view' : side ? 'Side view' : 'Angled view';
   const sliderAngle = yaw <= 90 ? Math.round(yaw) : Number(Math.abs(shortest(yaw, 90)) <= Math.abs(shortest(yaw, 0))) * 90;
   const message = front ? settings.message1 : side ? settings.message2 : '';
   angle.textContent = `${degrees}°`;
   viewLabel.textContent = label;
-  rotation.value = sliderAngle;
+  exhibit.dataset.view = front ? 'front' : side ? 'side' : 'angled';
+  updateRange(rotation, sliderAngle);
   rotation.setAttribute('aria-valuetext', front || side ? `${label}, ${degrees} degrees` : yaw <= 90 ? `${degrees} degrees` : 'Free orbit');
   for (const button of views) button.setAttribute('aria-pressed', button.dataset.angle === '0' ? front : side);
-  for (const canvas of canvases) canvas.setAttribute('aria-label', message ? `${label}: ${message}` : model.cubes.length ? 'Sculpture at an angle' : 'No sculpture yet');
+  const description = empty.hidden ? (message ? `${label}: ${message}` : 'Sculpture at an angle') : 'No sculpture yet';
+  for (const canvas of canvases) canvas.setAttribute('aria-label', description);
   element('zoom-out').disabled = camera.zoom <= 0.35;
   element('zoom-in').disabled = camera.zoom >= 4;
 }
@@ -65,8 +74,9 @@ function saveSettings() {
 function refreshModel() {
   model = createModel(settings.message1, settings.message2, settings.spacing);
   renderer.setModel(model, settings.color);
-  element('empty').hidden = model.cubes.length > 0;
+  empty.hidden = model.cubes.length > 0;
   exportButton.disabled = exporting || !model.cubes.length;
+  updateRange(spacing, settings.spacing);
   spacingValue.value = settings.spacing;
   resetColor.disabled = !settings.color;
   requestRender();
@@ -123,7 +133,6 @@ function restoreSettings() {
   settings = readSettings(location.search);
   messages[0].value = settings.message1;
   messages[1].value = settings.message2;
-  spacing.value = settings.spacing;
   color.value = settings.color ?? '#ffc886';
   cycleInput.checked = settings.isCycling;
   shareFallback.hidden = true;
@@ -212,13 +221,14 @@ element('fit').addEventListener('click', () => {
 });
 
 stage.addEventListener('wheel', event => {
-  if (!canvases.includes(event.target) || event.ctrlKey || event.metaKey) return;
+  if (!stage.matches(':focus-within') || !canvases.includes(event.target) || event.ctrlKey || event.metaKey) return;
   event.preventDefault();
   zoomBy(Math.exp(-event.deltaY * (event.deltaMode ? 0.045 : 0.0015)));
 }, { passive: false });
 
 stage.addEventListener('pointerdown', event => {
   if (event.button !== 0 || !canvases.includes(event.target)) return;
+  stage.focus({ preventScroll: true });
   pointers.set(event.pointerId, [event.clientX, event.clientY]);
   stage.setPointerCapture(event.pointerId);
 });
