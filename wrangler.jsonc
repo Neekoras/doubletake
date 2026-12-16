@@ -1,0 +1,8 @@
+{
+  "name": "doubletake-shadow",
+  "compatibility_date": "2026-12-15",
+  "assets": { "directory": "./site" },
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "shadow.neekoras.com", "custom_domain": true }]
+}
