@@ -1,0 +1,74 @@
+:root {
+  color-scheme: dark;
+  --ground: #151620;
+  --ink: #f7f3ec;
+  --muted: #b6b6c8;
+  --line: #41435c;
+  --stage: #25284b;
+  --stage-edge: #25284bcc;
+  --stage-light: #444776;
+  --stage-dot: #626697;
+  --stage-ink: #ddd9f2;
+  --controls: #1d1e2c;
+  --control-active: #34364f;
+  --control-line: #8a89b2;
+  --swatch-ink: #211a29;
+  --front: #ffc886;
+  --side: #c3b5ff;
+  --gutter: clamp(16px, 4vw, 40px);
+  font-family: system-ui, -apple-system, sans-serif;
+  background: var(--ground);
+  color: var(--ink);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 1120px; padding: 0 var(--gutter) 24px; }
+.masthead { min-height: 66px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); gap: 12px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 670; letter-spacing: -.02em; }
+.mark { width: 16px; height: 16px; background: linear-gradient(135deg, var(--front) 50%, var(--side) 50%); border-radius: 3px; }
+.edition, .stage-label, .angle { font-size: .8125rem; color: var(--muted); }
+main { display: grid; grid-template-columns: minmax(0, .72fr) minmax(0, 1.28fr); gap: 24px 32px; align-items: center; padding-top: clamp(32px, 6.5vw, 85px); }
+h1 { margin: 0; font-size: clamp(2.3rem, 4.6vw, 4rem); font-weight: 620; letter-spacing: -.045em; line-height: 1.05; }
+.intro p { max-width: 28ch; margin: 18px 0 0; color: var(--muted); font-size: 1.0625rem; line-height: 1.55; }
+.exhibit { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.stage {
+  display: grid;
+  place-items: center;
+  position: relative;
+  height: clamp(300px, 39vw, 445px);
+  background-color: var(--stage);
+  background-image: radial-gradient(ellipse at center, transparent 0%, var(--stage-edge) 74%), radial-gradient(circle, var(--stage-dot) 1px, transparent 1px), radial-gradient(ellipse at 50% 47%, var(--stage-light), var(--stage) 75%);
+  background-size: auto, 16px 16px, auto;
+}
+.stage-label, .angle { position: absolute; top: 16px; color: var(--stage-ink); }
+.stage-label { left: 16px; }
+.angle { right: 16px; font-variant-numeric: tabular-nums; }
+#sculpture { display: block; width: min(100%, 420px); height: calc(100% - 38px); }
+.transport { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: clamp(8px, 2vw, 18px); padding: 10px; border-top: 1px solid var(--line); background: var(--controls); }
+button { display: inline-flex; align-items: center; gap: 8px; justify-content: center; min-height: 44px; padding: 6px 10px 6px 7px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: var(--ink); font: inherit; font-size: .875rem; cursor: pointer; }
+button:hover, button[aria-pressed="true"] { background: var(--control-active); border-color: var(--control-line); }
+.letter { display: grid; place-items: center; width: 25px; height: 25px; border-radius: 4px; color: var(--swatch-ink); font-weight: 750; }
+.letter.front { background: var(--front); }
+.letter.side { background: var(--side); }
+.scrub input { width: 100%; min-height: 44px; margin: 0; vertical-align: middle; accent-color: var(--side); cursor: pointer; }
+:focus-visible { outline: 2px solid var(--front); outline-offset: 3px; }
+.notes { grid-column: 2; display: flex; align-items: start; justify-content: space-between; gap: 16px; color: var(--muted); font-size: .8125rem; line-height: 1.55; }
+.notes details { flex: 1; }
+.notes summary { color: var(--ink); cursor: pointer; width: fit-content; }
+.notes p { margin: 8px 0 0; max-width: 42ch; }
+.notes a { color: var(--muted); text-underline-offset: 3px; }
+.notes > span { flex-shrink: 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@media (max-width: 720px) {
+  .masthead { min-height: 54px; }
+  main { grid-template-columns: 1fr; gap: 18px; }
+  .intro p { max-width: 33ch; margin-top: 10px; }
+  .stage { height: clamp(270px, 75vw, 380px); }
+  .notes { grid-column: 1; }
+}
+
+@media (max-width: 350px) {
+  .notes { flex-wrap: wrap; }
+  .notes details { flex-basis: 100%; }
+}
