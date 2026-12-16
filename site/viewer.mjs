@@ -1,94 +1,320 @@
-import { front, intersect, side } from './sculpture.mjs';
+import { createModel } from './model.mjs';
+import { createRenderer } from './renderer.mjs';
+import { cleanMessage, readSettings, settingsURL } from './settings.mjs';
 
-const svg = document.querySelector('#sculpture');
-const slider = document.querySelector('#rotation');
-const angleLabel = document.querySelector('#angle');
-const buttons = [...document.querySelectorAll('[data-angle]')];
+const element = id => document.getElementById(id);
+const stage = element('stage');
+const canvases = [element('sculpture'), element('fallback')];
+const renderer = createRenderer(...canvases);
+const rotation = element('rotation');
+const angle = element('angle');
+const viewLabel = element('view-label');
+const views = [...document.querySelectorAll('[data-angle]')];
+const messages = [element('message1'), element('message2')];
+const spacing = element('spacing');
+const spacingValue = element('spacing-value');
+const color = element('color');
+const resetColor = element('reset-color');
+const cycleInput = element('cycle');
+const exportButton = element('export');
+const shareFallback = element('share-fallback');
+const status = element('status');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const cubes = intersect(front, side);
+const pointers = new Map();
+const camera = { yaw: 32, pitch: 19, zoom: 1 };
+let settings, model;
+let frame = 0;
+let animation = 0;
+let timer = 0;
+let exporting = false;
 
-// Each face is described by its outward normal and its four local corners.
-const surfaces = [
-  { normal: [-1, 0, 0], corners: [[0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]], color: '#c3b5ff' },
-  { normal: [0, 0, 1], corners: [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]], color: '#ffc886' },
-  { normal: [0, 1, 0], corners: [[0, 1, 0], [1, 1, 0], [1, 1, 1], [0, 1, 1]], color: '#fff1d9' },
-];
-const occupied = new Set(cubes.map(cube => cube.join(',')));
-const faces = [];
-for (const cube of cubes) {
-  for (const { normal, corners, color } of surfaces) {
-    const neighbor = cube.map((value, axis) => value + normal[axis]);
-    if (occupied.has(neighbor.join(','))) continue;
-    const polygon = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
-    polygon.setAttribute('fill', color);
-    polygon.setAttribute('stroke', color);
-    polygon.setAttribute('stroke-width', '0.5');
-    faces.push({ normal, polygon, corners: corners.map(corner => corner.map((value, axis) => value + cube[axis] - 3.5)) });
-  }
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+const wrap = yaw => ((yaw % 360) + 360) % 360;
+const shortest = (from, to) => wrap(to - from + 180) - 180;
+
+function render() {
+  frame = 0;
+  renderer.draw(camera);
+  const yaw = wrap(camera.yaw);
+  const front = yaw === 0 && camera.pitch === 0;
+  const side = yaw === 90 && camera.pitch === 0;
+  const degrees = Math.round(yaw) % 360;
+  const label = front ? 'Front view' : side ? 'Side view' : 'Orthographic view';
+  const sliderAngle = yaw <= 90 ? Math.round(yaw) : Number(Math.abs(shortest(yaw, 90)) <= Math.abs(shortest(yaw, 0))) * 90;
+  const message = front ? settings.message1 : side ? settings.message2 : '';
+  angle.textContent = `${degrees}°`;
+  viewLabel.textContent = label;
+  rotation.value = sliderAngle;
+  rotation.setAttribute('aria-valuetext', front || side ? `${label}, ${degrees} degrees` : yaw <= 90 ? `${degrees} degrees` : 'Free orbit');
+  for (const button of views) button.setAttribute('aria-pressed', button.dataset.angle === '0' ? front : side);
+  for (const canvas of canvases) canvas.setAttribute('aria-label', message ? `${label}: ${message}` : model.cubes.length ? 'Sculpture at an angle' : 'No sculpture yet');
+  element('zoom-out').disabled = camera.zoom <= 0.35;
+  element('zoom-in').disabled = camera.zoom >= 4;
 }
 
-let angle = Number(slider.value);
-let frame;
-
-function render(degrees) {
-  angle = degrees;
-  const yaw = degrees * Math.PI / 180;
-  const elevation = Math.sin(2 * yaw) * 0.42;
-  const sin = Math.sin(yaw);
-  const cos = Math.cos(yaw);
-  const rise = Math.sin(elevation);
-  const level = Math.cos(elevation);
-  const camera = [-sin * level, rise, cos * level];
-  const scale = 27;
-  const visible = [];
-
-  for (const { normal, corners, polygon } of faces) {
-    const facingCamera = normal.reduce((sum, value, axis) => sum + value * camera[axis], 0);
-    if (facingCamera < 0.0001) continue;
-    let depth = 0;
-    const points = corners.map(([x, y, z]) => {
-      const forward = -x * sin + z * cos;
-      depth += forward * level + y * rise;
-      const screenX = 160 + (x * cos + z * sin) * scale;
-      const screenY = 160 - (y * level - forward * rise) * scale;
-      return `${screenX.toFixed(2)},${screenY.toFixed(2)}`;
-    });
-    polygon.setAttribute('points', points.join(' '));
-    visible.push({ depth, polygon });
-  }
-
-  visible.sort((a, b) => a.depth - b.depth);
-  svg.replaceChildren(...visible.map(face => face.polygon));
-  const rounded = Math.round(degrees);
-  const letter = degrees === 0 ? 'H' : degrees === 90 ? 'W' : '';
-  angleLabel.textContent = `${rounded}°`;
-  slider.value = rounded;
-  slider.setAttribute('aria-valuetext', letter ? `${rounded} degrees, letter ${letter}` : `${rounded} degrees`);
-  svg.setAttribute('aria-label', letter ? `Sculpture showing the letter ${letter}` : 'H/W sculpture at an angle');
-  for (const button of buttons) button.setAttribute('aria-pressed', Number(button.dataset.angle) === degrees);
+function requestRender() {
+  if (!frame) frame = requestAnimationFrame(render);
 }
 
-function turnTo(target) {
-  cancelAnimationFrame(frame);
-  if (angle === target || reducedMotion.matches) {
-    render(target);
+function saveSettings() {
+  const url = settingsURL(location.href, settings);
+  if (url.href !== location.href) history.replaceState(history.state, '', url);
+  shareFallback.hidden = true;
+}
+
+function refreshModel() {
+  model = createModel(settings.message1, settings.message2, settings.spacing);
+  renderer.setModel(model, settings.color);
+  element('empty').hidden = model.cubes.length > 0;
+  exportButton.disabled = exporting || !model.cubes.length;
+  spacingValue.value = settings.spacing;
+  resetColor.disabled = !settings.color;
+  requestRender();
+}
+
+function cancelMotion() {
+  cancelAnimationFrame(animation);
+  clearTimeout(timer);
+}
+
+function stopCycle() {
+  cancelMotion();
+  if (!settings.isCycling) return;
+  settings.isCycling = cycleInput.checked = false;
+  saveSettings();
+}
+
+function turnTo(yaw, next) {
+  const origin = { ...camera };
+  const distance = shortest(origin.yaw, yaw);
+  const finish = () => {
+    camera.yaw = yaw;
+    camera.pitch = 0;
+    requestRender();
+    next?.();
+  };
+  if (reducedMotion.matches || (!distance && !origin.pitch)) {
+    finish();
     return;
   }
-  const origin = angle;
   const start = performance.now();
-  const duration = 180 + Math.abs(target - origin) * 3.4;
+  const duration = next ? 850 : clamp(170 + Math.abs(distance) * 3.2, 170, 520);
   function tick(now) {
     const t = Math.min(1, (now - start) / duration);
+    if (t === 1) {
+      finish();
+      return;
+    }
     const eased = t * t * (3 - 2 * t);
-    render(origin + (target - origin) * eased);
-    if (t < 1) frame = requestAnimationFrame(tick);
+    camera.yaw = origin.yaw + distance * eased;
+    camera.pitch = origin.pitch * (1 - eased) + Math.sin(Math.PI * eased) * Math.min(19, Math.abs(distance) * 0.21);
+    requestRender();
+    animation = requestAnimationFrame(tick);
   }
-  frame = requestAnimationFrame(tick);
+  animation = requestAnimationFrame(tick);
 }
 
-slider.addEventListener('input', () => {
-  cancelAnimationFrame(frame);
-  render(Number(slider.value));
+function cycle(yaw = 0) {
+  turnTo(yaw, () => { timer = setTimeout(() => cycle(90 - yaw), 1700); });
+}
+
+function restoreSettings() {
+  cancelMotion();
+  settings = readSettings(location.search);
+  messages[0].value = settings.message1;
+  messages[1].value = settings.message2;
+  spacing.value = settings.spacing;
+  color.value = settings.color ?? '#ffc886';
+  cycleInput.checked = settings.isCycling;
+  shareFallback.hidden = true;
+  refreshModel();
+  if (settings.isCycling) cycle();
+}
+
+for (const [index, input] of messages.entries()) {
+  input.addEventListener('input', event => {
+    if (event.isComposing) return;
+    const text = cleanMessage(input.value);
+    if (text !== input.value) {
+      const caret = cleanMessage(input.value.slice(0, input.selectionStart)).length;
+      input.value = text;
+      input.setSelectionRange(caret, caret);
+    }
+    settings[`message${index + 1}`] = text.trim();
+    saveSettings();
+    refreshModel();
+  });
+  input.addEventListener('compositionend', () => input.dispatchEvent(new Event('input')));
+}
+
+for (const button of document.querySelectorAll('[data-pair]')) {
+  button.addEventListener('click', () => {
+    [settings.message1, settings.message2] = button.dataset.pair.split('/');
+    messages[0].value = settings.message1;
+    messages[1].value = settings.message2;
+    camera.zoom = 1;
+    saveSettings();
+    refreshModel();
+  });
+}
+
+spacing.addEventListener('input', () => {
+  settings.spacing = Number(spacing.value);
+  saveSettings();
+  refreshModel();
 });
-for (const button of buttons) button.addEventListener('click', () => turnTo(Number(button.dataset.angle)));
-render(angle);
+
+color.addEventListener('input', () => {
+  settings.color = color.value;
+  saveSettings();
+  refreshModel();
+});
+
+resetColor.addEventListener('click', () => {
+  settings.color = null;
+  color.value = '#ffc886';
+  color.focus();
+  saveSettings();
+  refreshModel();
+});
+
+for (const button of views) button.addEventListener('click', () => {
+  stopCycle();
+  turnTo(Number(button.dataset.angle));
+});
+
+rotation.addEventListener('input', () => {
+  stopCycle();
+  camera.yaw = Number(rotation.value);
+  camera.pitch = camera.yaw === 0 || camera.yaw === 90 ? 0 : Math.sin(camera.yaw * Math.PI / 90) * 22;
+  requestRender();
+});
+
+cycleInput.addEventListener('change', () => {
+  cancelMotion();
+  settings.isCycling = cycleInput.checked;
+  saveSettings();
+  if (settings.isCycling) cycle();
+});
+
+function zoomBy(factor) {
+  stopCycle();
+  camera.zoom = clamp(camera.zoom * factor, 0.35, 4);
+  requestRender();
+}
+
+element('zoom-in').addEventListener('click', () => zoomBy(1.2));
+element('zoom-out').addEventListener('click', () => zoomBy(1 / 1.2));
+element('fit').addEventListener('click', () => {
+  stopCycle();
+  camera.zoom = 1;
+  requestRender();
+});
+
+stage.addEventListener('wheel', event => {
+  if (!canvases.includes(event.target) || event.ctrlKey || event.metaKey) return;
+  event.preventDefault();
+  zoomBy(Math.exp(-event.deltaY * (event.deltaMode ? 0.045 : 0.0015)));
+}, { passive: false });
+
+stage.addEventListener('pointerdown', event => {
+  if (event.button !== 0 || !canvases.includes(event.target)) return;
+  pointers.set(event.pointerId, [event.clientX, event.clientY]);
+  stage.setPointerCapture(event.pointerId);
+});
+
+stage.addEventListener('pointermove', event => {
+  const old = pointers.get(event.pointerId);
+  if (!old) return;
+  const point = [event.clientX, event.clientY];
+  pointers.set(event.pointerId, point);
+  if (pointers.size === 1) {
+    stopCycle();
+    camera.yaw = wrap(camera.yaw + (point[0] - old[0]) * 0.45);
+    camera.pitch = clamp(camera.pitch + (point[1] - old[1]) * 0.4, -85, 85);
+    requestRender();
+  } else if (pointers.size === 2) {
+    const other = [...pointers.entries()].find(([id]) => id !== event.pointerId)[1];
+    const previous = Math.hypot(old[0] - other[0], old[1] - other[1]);
+    if (previous > 0) zoomBy(Math.hypot(point[0] - other[0], point[1] - other[1]) / previous);
+  }
+});
+
+stage.addEventListener('lostpointercapture', event => pointers.delete(event.pointerId));
+
+document.addEventListener('keydown', event => {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const key = event.key;
+  if (event.target === stage && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(key)) {
+    event.preventDefault();
+    stopCycle();
+    if (key === 'ArrowLeft') camera.yaw = wrap(camera.yaw - 8);
+    if (key === 'ArrowRight') camera.yaw = wrap(camera.yaw + 8);
+    if (key === 'ArrowUp') camera.pitch = clamp(camera.pitch + 8, -85, 85);
+    if (key === 'ArrowDown') camera.pitch = clamp(camera.pitch - 8, -85, 85);
+    requestRender();
+  } else if (event.target === document.body && (key === 'ArrowLeft' || key === 'ArrowRight')) {
+    event.preventDefault();
+    stopCycle();
+    turnTo(key === 'ArrowLeft' ? 0 : 90);
+  }
+});
+
+element('share').addEventListener('click', async () => {
+  const url = settingsURL(location.href, settings).href;
+  try {
+    await navigator.clipboard.writeText(url);
+    status.textContent = 'Link copied.';
+  } catch {
+    status.textContent = '';
+    shareFallback.hidden = false;
+    const field = element('share-url');
+    field.value = url;
+    field.focus();
+    field.select();
+  }
+});
+
+exportButton.addEventListener('click', () => {
+  const filename = [settings.message1, settings.message2].join('_').toLowerCase().replaceAll(' ', '-');
+  exporting = true;
+  exportButton.disabled = true;
+  status.textContent = 'Preparing STL…';
+  let worker;
+  function finish(bytes) {
+    worker?.terminate();
+    exporting = false;
+    exportButton.disabled = !model.cubes.length;
+    if (!bytes) {
+      status.textContent = 'Could not create the STL. Try again.';
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'model/stl' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${filename}.stl`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    status.textContent = 'STL ready.';
+  }
+  try {
+    worker = new Worker(new URL('./export-worker.mjs', import.meta.url), { type: 'module' });
+    worker.onmessage = event => finish(event.data);
+    worker.onerror = event => {
+      event.preventDefault();
+      finish(null);
+    };
+    worker.postMessage(model);
+  } catch {
+    finish(null);
+  }
+});
+
+reducedMotion.addEventListener('change', () => {
+  if (!settings.isCycling) return;
+  cancelMotion();
+  cycle(Math.abs(shortest(camera.yaw, 0)) <= Math.abs(shortest(camera.yaw, 90)) ? 0 : 90);
+});
+window.addEventListener('popstate', restoreSettings);
+new ResizeObserver(requestRender).observe(stage);
+restoreSettings();

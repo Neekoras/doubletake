@@ -1,14 +1,14 @@
 # Doubletake
 
-One sculpture, two letters. This first study shows **H** from the front and **W** from the side.
+Doubletake makes one sculpture that reads two different messages from perpendicular views. The opening **H / W** pair is ready to turn. Edit either message, orbit or zoom the sculpture, or use the Front and Side buttons, the angle slider, and Cycle views. Copy a link to share the messages, color, spacing, and cycle setting. Download STL to open a millimeter-scale model in a slicer; add a base to keep separate pieces together.
 
 ```sh
 node --test
 python3 -m http.server 4387 --bind 127.0.0.1 --directory site
 ```
 
-Open <http://localhost:4387>. The browser draws the sculpture in SVG, with no package installation or build step.
+Open <http://localhost:4387>. The site has no runtime dependencies or build step. It uses WebGL for the preview and falls back to Canvas 2D.
 
-Start with [`site/sculpture.mjs`](site/sculpture.mjs): each letter is a 7×7 mask. At each height, keep a cube only when both masks have a filled pixel along its respective axis. The tests project those cubes back onto both planes and compare the result with the original masks. The viewer merely positions a camera around those same cubes.
+[`site/model.mjs`](site/model.mjs) intersects two extrusions of seven-row letter masks. When messages have different letter counts, the shorter message is split across the matching slots. Word spaces remain empty in their own projection. The STL keeps face-connected cells joined and adds small clearances at edge- and corner-only contacts. The tests verify both projections and check the exported triangle mesh.
 
 Inspired by [Silhouette Illusion](https://github.com/Omri-Shavit/SilhouetteIllusion), by Omri Shavit and Alexandru Munteanu.
