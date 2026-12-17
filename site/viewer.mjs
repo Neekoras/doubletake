@@ -30,6 +30,7 @@ let settings, model;
 let frame = 0;
 let animation = 0;
 let timer = 0;
+let targetYaw = null;
 let exporting = false;
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -51,11 +52,15 @@ function render() {
   const label = front ? 'Front view' : side ? 'Side view' : 'Angled view';
   const message = front ? settings.message1 : side ? settings.message2 : '';
   angle.textContent = `${degrees}°`;
-  viewLabel.textContent = label;
+  viewLabel.textContent = targetYaw === null ? label : targetYaw === 0 ? 'Turning to front' : 'Turning to side';
   exhibit.dataset.view = front ? 'front' : side ? 'side' : 'angled';
   updateRange(rotation, degrees);
   rotation.setAttribute('aria-valuetext', `${degrees} degrees, ${label.toLowerCase()}`);
-  for (const button of views) button.setAttribute('aria-pressed', button.dataset.angle === '0' ? front : side);
+  for (const button of views) {
+    const buttonYaw = Number(button.dataset.angle);
+    button.setAttribute('aria-pressed', buttonYaw === 0 ? front : side);
+    button.toggleAttribute('data-turning', buttonYaw === targetYaw);
+  }
   const description = empty.hidden ? (message ? `${label}: ${message}` : 'Sculpture at an angle') : 'No sculpture yet';
   for (const canvas of canvases) canvas.setAttribute('aria-label', description);
   element('zoom-out').disabled = camera.zoom <= 0.35;
@@ -88,6 +93,10 @@ function refreshModel() {
 function cancelMotion() {
   cancelAnimationFrame(animation);
   clearTimeout(timer);
+  if (targetYaw !== null) {
+    targetYaw = null;
+    requestRender();
+  }
 }
 
 function stopCycle() {
@@ -101,6 +110,7 @@ function turnTo(yaw, next) {
   const origin = { ...camera };
   const distance = shortest(origin.yaw, yaw);
   const finish = () => {
+    targetYaw = null;
     camera.yaw = yaw;
     camera.pitch = 0;
     requestRender();
@@ -110,6 +120,8 @@ function turnTo(yaw, next) {
     finish();
     return;
   }
+  targetYaw = yaw;
+  requestRender();
   const start = performance.now();
   const duration = next ? 850 : clamp(170 + Math.abs(distance) * 3.2, 170, 520);
   function tick(now) {
@@ -231,6 +243,7 @@ stage.addEventListener('wheel', event => {
 
 stage.addEventListener('pointerdown', event => {
   if (event.button !== 0 || !canvases.includes(event.target)) return;
+  stopCycle();
   stage.focus({ preventScroll: true });
   pointers.set(event.pointerId, [event.clientX, event.clientY]);
   stage.setPointerCapture(event.pointerId);
@@ -324,9 +337,14 @@ exportButton.addEventListener('click', () => {
 });
 
 reducedMotion.addEventListener('change', () => {
-  if (!settings.isCycling) return;
+  const destination = targetYaw;
   cancelMotion();
-  cycle(Math.abs(shortest(camera.yaw, 0)) <= Math.abs(shortest(camera.yaw, 90)) ? 0 : 90);
+  if (settings.isCycling) {
+    const nearest = Math.abs(shortest(camera.yaw, 0)) <= Math.abs(shortest(camera.yaw, 90)) ? 0 : 90;
+    cycle(destination ?? nearest);
+  } else if (destination !== null) {
+    turnTo(destination);
+  }
 });
 window.addEventListener('popstate', restoreSettings);
 new ResizeObserver(requestRender).observe(stage);
