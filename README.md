@@ -1,6 +1,6 @@
 # Doubletake
 
-Doubletake makes one sculpture that reads two different messages from perpendicular views. The opening **H / W** pair is ready to turn. Edit either message, orbit or zoom the sculpture, or use the Front and Side buttons, the angle slider, and Cycle views. Copy a link to share the messages, color, spacing, and cycle setting. Download STL to open a millimeter-scale model in a slicer; add a base to keep separate pieces together.
+Doubletake makes one sculpture that reads two different messages from perpendicular views. The opening **H / W** pair is ready to turn. Edit either message, orbit or zoom the sculpture, or use the Front and Side buttons, the rotation slider, and Auto-turn. Copy a link to share the messages, color, spacing, and auto-turn setting. Download STL to open a millimeter-scale model in a slicer; add a base to keep separate pieces together.
 
 ```sh
 node --test

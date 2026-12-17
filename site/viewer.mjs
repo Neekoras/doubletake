@@ -10,12 +10,14 @@ const rotation = element('rotation');
 const angle = element('angle');
 const viewLabel = element('view-label');
 const views = [...document.querySelectorAll('[data-angle]')];
+const viewWords = views.map(button => button.querySelector('strong'));
 const messages = [element('message1'), element('message2')];
 const spacing = element('spacing');
 const spacingValue = element('spacing-value');
 const empty = element('empty');
 const exhibit = stage.closest('.exhibit');
 const color = element('color');
+const defaultColor = color.defaultValue;
 const resetColor = element('reset-color');
 const cycleInput = element('cycle');
 const exportButton = element('export');
@@ -47,13 +49,12 @@ function render() {
   const side = yaw === 90 && camera.pitch === 0;
   const degrees = Math.round(yaw) % 360;
   const label = front ? 'Front view' : side ? 'Side view' : 'Angled view';
-  const sliderAngle = yaw <= 90 ? Math.round(yaw) : Number(Math.abs(shortest(yaw, 90)) <= Math.abs(shortest(yaw, 0))) * 90;
   const message = front ? settings.message1 : side ? settings.message2 : '';
   angle.textContent = `${degrees}°`;
   viewLabel.textContent = label;
   exhibit.dataset.view = front ? 'front' : side ? 'side' : 'angled';
-  updateRange(rotation, sliderAngle);
-  rotation.setAttribute('aria-valuetext', front || side ? `${label}, ${degrees} degrees` : yaw <= 90 ? `${degrees} degrees` : 'Free orbit');
+  updateRange(rotation, degrees);
+  rotation.setAttribute('aria-valuetext', `${degrees} degrees, ${label.toLowerCase()}`);
   for (const button of views) button.setAttribute('aria-pressed', button.dataset.angle === '0' ? front : side);
   const description = empty.hidden ? (message ? `${label}: ${message}` : 'Sculpture at an angle') : 'No sculpture yet';
   for (const canvas of canvases) canvas.setAttribute('aria-label', description);
@@ -79,6 +80,8 @@ function refreshModel() {
   updateRange(spacing, settings.spacing);
   spacingValue.value = settings.spacing;
   resetColor.disabled = !settings.color;
+  viewWords[0].textContent = settings.message1;
+  viewWords[1].textContent = settings.message2;
   requestRender();
 }
 
@@ -133,7 +136,7 @@ function restoreSettings() {
   settings = readSettings(location.search);
   messages[0].value = settings.message1;
   messages[1].value = settings.message2;
-  color.value = settings.color ?? '#ffc886';
+  color.value = settings.color ?? defaultColor;
   cycleInput.checked = settings.isCycling;
   shareFallback.hidden = true;
   refreshModel();
@@ -181,7 +184,7 @@ color.addEventListener('input', () => {
 
 resetColor.addEventListener('click', () => {
   settings.color = null;
-  color.value = '#ffc886';
+  color.value = defaultColor;
   color.focus();
   saveSettings();
   refreshModel();
@@ -195,7 +198,7 @@ for (const button of views) button.addEventListener('click', () => {
 rotation.addEventListener('input', () => {
   stopCycle();
   camera.yaw = Number(rotation.value);
-  camera.pitch = camera.yaw === 0 || camera.yaw === 90 ? 0 : Math.sin(camera.yaw * Math.PI / 90) * 22;
+  camera.pitch = 0;
   requestRender();
 });
 

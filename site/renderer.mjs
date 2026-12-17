@@ -1,7 +1,7 @@
 import { surface } from './model.mjs';
 
 const faceOrder = [0, 1, 2, 0, 2, 3];
-const defaultColors = [0xc3b5ff, 0xffeed2, 0xffc886].map(rgb);
+const defaultColors = [0x8cc8d6, 0xd7eff8, 0x7a92ac].map(rgb);
 
 function rgb(hex) {
   return [(hex >> 16 & 255) / 255, (hex >> 8 & 255) / 255, (hex & 255) / 255];
