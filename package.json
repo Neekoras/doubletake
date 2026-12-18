@@ -1,0 +1,12 @@
+{
+  "name": "doubletake",
+  "private": true,
+  "scripts": {
+    "test": "node --test",
+    "test:browser": "playwright test",
+    "benchmark": "node scripts/benchmark.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1"
+  }
+}

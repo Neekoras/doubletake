@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { front, intersect, side } from './site/sculpture.mjs';
-import { glyphs } from './site/alphabet.mjs';
-import { createModel, exportSTL, surface } from './site/model.mjs';
+import { fontGrid, fonts, glyphs } from './site/alphabet.mjs';
+import { createModel, exportSTL, previewSurface, surface } from './site/model.mjs';
+import { inspectPrint, preparePrint } from './site/print-check.mjs';
 import { cleanMessage, readSettings, settingsURL } from './site/settings.mjs';
 
 test('the intersection projects back to the exact H and W masks', () => {
@@ -21,14 +22,17 @@ test('only cells present in both silhouettes survive', () => {
   assert.deepEqual(intersect(['###'], ['...']), []);
 });
 
-function expectedMask(message) {
-  return front.map((_, row) => [...message].map(letter => letter === ' ' ? '.' : glyphs[letter][row]).join('.'));
+function expectedMask(message, height, font) {
+  const grid = fontGrid(font);
+  return Array.from({ length: height }, (_, row) => [...message]
+    .map(letter => letter === ' ' ? '.' : grid.masks[letter][Math.floor(row * grid.height / height)]).join('.'));
 }
 
-function assertProjection(model, message, axis) {
-  const expected = expectedMask(message);
+function assertProjection(model, message, axis, font = 'classic') {
+  const height = model.edges?.[1].length - 1 || 7;
+  const expected = expectedMask(message, height, font);
   const actual = expected.map(row => Array(row.length).fill('.'));
-  for (const cell of model.cubes) actual[6 - cell[1]][cell[axis]] = '#';
+  for (const cell of model.cubes) actual[height - 1 - cell[1]][cell[axis]] = '#';
   assert.deepEqual(actual.map(row => row.join('')), expected, `axis ${axis}: ${message}`);
 }
 
@@ -71,7 +75,8 @@ test('settings round-trip through URLs, including blanks and false flags', () =>
   assert.equal(cleanMessage('hello 123! wörld'), 'HELLO  WRLD');
   assert.equal(cleanMessage('a'.repeat(100)).length, 64);
   const settings = readSettings('?message1=good+day&message2=&color=%2333AA22&spacing=3.125&isCycling=true');
-  assert.deepEqual(settings, { message1: 'GOOD DAY', message2: '', color: '#33aa22', spacing: 3.13, isCycling: true });
+  assert.deepEqual(settings, { message1: 'GOOD DAY', message2: '', color: '#33aa22', spacing: 3.13,
+    isCycling: true, repair: false, base: false, bridge: false, font1: 'classic', font2: 'classic' });
   const url = settingsURL('https://example.org/studio?keep=1#preview', settings);
   assert.deepEqual(readSettings(url.search), settings);
   assert.equal(url.searchParams.get('keep'), '1');
@@ -79,12 +84,118 @@ test('settings round-trip through URLs, including blanks and false flags', () =>
   assert.deepEqual(readSettings('?color=red&spacing=Infinity&isCycling=false'), readSettings(''));
   assert.equal(readSettings('?spacing=100').spacing, 20);
   assert.equal(readSettings('?spacing=-1').spacing, 0);
-  assert.equal(settingsURL(url, readSettings('')).search, '?keep=1');
+  assert.equal(settingsURL(url, readSettings('')).search, '?keep=1&font1=classic&font2=classic');
+  assert.equal(readSettings('?font1=__proto__').font1, 'classic');
+  const withPrintOptions = { ...settings, repair: true, base: true, bridge: true, font1: 'grotesk', font2: 'editorial' };
+  assert.deepEqual(readSettings(settingsURL(url, withPrintOptions).search), withPrintOptions);
+});
+
+test('each font projects independently at the shared cap height', () => {
+  for (const font1 of Object.keys(fonts)) {
+    for (const font2 of Object.keys(fonts)) {
+      const front = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+      const side = 'Q W';
+      const model = createModel(front, side, 1.25, { font1, font2 });
+      assert.equal(model.edges[1].at(-1), 7);
+      assertProjection(model, front, 0, font1);
+      assertProjection(model, side, 2, font2);
+    }
+  }
+});
+
+test('bridges ground floating parts without changing either silhouette', () => {
+  const fonts = { font1: 'grotesk', font2: 'grotesk' };
+  const source = createModel('DOUBLE', 'TAKE', 0, fonts);
+  const analysis = inspectPrint(source);
+  assert.equal(analysis.floatingParts, 4);
+  const result = preparePrint(source, analysis, { bridge: true });
+  assert.ok(result.bridges > 0);
+  assert.equal(result.floating, 0);
+  assert.equal(inspectPrint(result.model).floatingParts, 0);
+  assertProjection(result.model, 'DOUBLE', 0, fonts.font1);
+  assertProjection(result.model, 'TAKE', 2, fonts.font2);
+
+  const locked = createModel('M', 'W');
+  const unbridgeable = preparePrint(locked, inspectPrint(locked), { bridge: true });
+  assert.equal(unbridgeable.bridges, 0);
+  assert.equal(unbridgeable.floating, 1);
+  assert.deepEqual(unbridgeable.model, locked);
+});
+
+test('merged preview quads cover the same oriented faces and highlighted cells', () => {
+  const model = createModel('I', 'WORLD', 0.17, { font1: 'classic', font2: 'editorial' });
+  const highlights = inspectPrint(model).floatingCells;
+  const unitFaces = [...surface(model, highlights)];
+  const mergedFaces = [...previewSurface(model, highlights)];
+  function tiles(faces) {
+    const keys = [];
+    for (const face of faces) {
+      const axis = face.normal.findIndex(Boolean);
+      const across = (axis + 1) % 3;
+      const up = (axis + 2) % 3;
+      const indices = index => face.corners.map(point => model.edges[index].indexOf(point[index]));
+      const u = indices(across);
+      const v = indices(up);
+      for (let row = Math.min(...v); row < Math.max(...v); row++) {
+        for (let column = Math.min(...u); column < Math.max(...u); column++) {
+          keys.push([face.normal.join(','), indices(axis)[0], column, row, Boolean(face.highlighted)].join('/'));
+        }
+      }
+    }
+    return keys.sort();
+  }
+  assert.ok(mergedFaces.length < unitFaces.length / 2);
+  assert.deepEqual(tiles(mergedFaces), tiles(unitFaces));
+});
+
+test('repair removes redundant floating parts without losing either silhouette', () => {
+  for (const front of Object.keys(glyphs)) {
+    for (const side of Object.keys(glyphs)) {
+      const source = createModel(front, side);
+      const result = preparePrint(source, inspectPrint(source), { repair: true });
+      assertProjection(result.model, front, 0);
+      assertProjection(result.model, side, 2);
+      if (['G/M', 'M/G', 'M/W', 'W/M'].includes(`${front}/${side}`)) {
+        assert.equal(result.removed, 1);
+        assert.equal(result.floating, 0);
+      }
+    }
+  }
+});
+
+test('repair keeps a floating part if removing it would lose any target pixel', () => {
+  // Each of the two islands can be removed alone, but they share the last ray in one view.
+  const source = { cubes: [[0, 0, 1], [0, 1, 1], [2, 0, 3], [2, 1, 3], [0, 1, 5], [2, 1, 5]],
+    edges: [[0, 1, 2, 3], [0, 1, 2], [0, 1, 2, 3, 4, 5, 6]] };
+  const result = preparePrint(source, inspectPrint(source), { repair: true, base: true });
+  assert.equal(result.removed, 1);
+  assert.equal(result.floating, 1);
+  assert.equal(result.parts, 2);
+  assert.equal(inspectPrint(result.model).parts, 2);
+  assert.equal(result.model.cubes.filter(([,,z]) => z === 5).length, 1);
+});
+
+test('the base joins all grounded parts below the original silhouettes', () => {
+  const source = createModel('HELLO', 'WORLD', 12.34);
+  const analysis = inspectPrint(source);
+  assert.equal(analysis.groundedParts, 5);
+  const result = preparePrint(source, analysis, { base: true });
+  assert.equal(result.parts, 1);
+  assert.equal(inspectPrint(result.model).groundedParts, 1);
+  assert.equal(inspectPrint(result.model).floatingParts, 0);
+  const letters = { cubes: result.model.cubes.filter(([,y]) => y > 0).map(([x,y,z]) => [x,y - 1,z]) };
+  assertProjection(letters, 'HELLO', 0);
+  assertProjection(letters, 'WORLD', 2);
+  assert.equal(preparePrint(createModel('', ''), inspectPrint(createModel('', '')), { base: true, repair: true }).parts, 0);
 });
 
 test('STL is upright, closed, and consistently wound even at narrow contacts', () => {
-  for (const [a, b] of [['H', 'W'], ['X', 'V'], ['GOOD MORNING', 'GOOD NIGHT'], ['I', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ']]) {
-    const view = new DataView(exportSTL(createModel(a, b, 0.17)));
+  for (const [a, b, options] of [['H', 'W'], ['X', 'V'], ['GOOD MORNING', 'GOOD NIGHT'], ['I', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'],
+    ['M', 'W', { repair: true }], ['HELLO', 'WORLD', { base: true }],
+    ['ABC', 'A', { font1: 'editorial', font2: 'grotesk', bridge: true, base: true }]]) {
+    const source = createModel(a, b, 0.17, options);
+    const model = options ? preparePrint(source, inspectPrint(source), options).model : source;
+    const view = new DataView(exportSTL(model));
     const triangles = view.getUint32(80, true);
     assert.ok(triangles > 0);
     assert.equal(view.byteLength, 84 + 50 * triangles);
@@ -112,7 +223,7 @@ test('STL is upright, closed, and consistently wound even at narrow contacts', (
       }
     }
     assert.equal(bottom, 0);
-    assert.ok(Math.abs(top - 13.84) < 0.001);
+    assert.ok(Math.abs(top - (options?.base ? 15.84 : 13.84)) < 0.001);
     for (const { count, direction } of edges.values()) {
       assert.equal(count, 2);
       assert.equal(direction, 0);

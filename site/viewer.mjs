@@ -1,4 +1,6 @@
 import { createModel } from './model.mjs';
+import { fonts } from './alphabet.mjs';
+import { inspectPrint, preparePrint } from './print-check.mjs';
 import { createRenderer } from './renderer.mjs';
 import { cleanMessage, readSettings, settingsURL } from './settings.mjs';
 
@@ -12,6 +14,8 @@ const viewLabel = element('view-label');
 const views = [...document.querySelectorAll('[data-angle]')];
 const viewWords = views.map(button => button.querySelector('strong'));
 const messages = [element('message1'), element('message2')];
+const fontInputs = [element('font1'), element('font2')];
+const linkFonts = element('link-fonts');
 const spacing = element('spacing');
 const spacingValue = element('spacing-value');
 const empty = element('empty');
@@ -19,6 +23,10 @@ const exhibit = stage.closest('.exhibit');
 const color = element('color');
 const defaultColor = color.defaultValue;
 const resetColor = element('reset-color');
+const printCheck = element('print-check');
+const repair = element('repair');
+const bridge = element('bridge');
+const base = element('base');
 const cycleInput = element('cycle');
 const exportButton = element('export');
 const shareFallback = element('share-fallback');
@@ -27,7 +35,9 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const pointers = new Map();
 const camera = { yaw: 32, pitch: 19, zoom: 1 };
 let settings, model;
+let sourceModel, printAnalysis, preparedPrint;
 let frame = 0;
+let modelFrame = 0;
 let animation = 0;
 let timer = 0;
 let targetYaw = null;
@@ -77,18 +87,91 @@ function saveSettings() {
   shareFallback.hidden = true;
 }
 
-function refreshModel() {
-  model = createModel(settings.message1, settings.message2, settings.spacing);
-  renderer.setModel(model, settings.color);
-  empty.hidden = model.cubes.length > 0;
-  exportButton.disabled = exporting || !model.cubes.length;
-  updateRange(spacing, settings.spacing);
-  spacingValue.value = settings.spacing;
-  resetColor.disabled = !settings.color;
-  viewWords[0].textContent = settings.message1;
-  viewWords[1].textContent = settings.message2;
+function showPrintModel() {
+  const highlights = printCheck.open && preparedPrint.highlighted.size ? preparedPrint.highlighted : undefined;
+  renderer.setModel(model, highlights);
   requestRender();
 }
+
+function refreshPrint() {
+  preparedPrint = preparePrint(sourceModel, printAnalysis, settings);
+  model = preparedPrint.model;
+  const { parts, floating, removed, bridges, hasBase } = preparedPrint;
+  const summary = element('print-summary');
+  const floatingCount = element('print-floating');
+  summary.textContent = floating ? `${floating} floating` : parts ? `${parts} ${parts === 1 ? 'part' : 'parts'}` : '';
+  summary.toggleAttribute('data-floating', floating > 0);
+  floatingCount.textContent = floating;
+  floatingCount.toggleAttribute('data-floating', floating > 0);
+  element('print-parts').textContent = parts;
+  element('print-empty').hidden = parts > 0;
+  element('print-results').hidden = parts === 0;
+  repair.checked = settings.repair;
+  bridge.checked = settings.bridge;
+  base.checked = settings.base;
+  repair.disabled = !settings.repair && !printAnalysis.removableParts;
+  bridge.disabled = !settings.bridge && !printAnalysis.floatingParts;
+  base.disabled = !settings.base && printAnalysis.groundedParts < 2;
+  const notes = [];
+  if (removed) notes.push(`Removed ${removed} ${removed === 1 ? 'part' : 'parts'}. Both message silhouettes match the original.`);
+  if (bridges) notes.push('Connected floating parts without changing either silhouette.');
+  if (settings.bridge && !bridges && floating) notes.push('No connection fits inside both silhouettes.');
+  if (hasBase) notes.push('The base joins the grounded parts below the letters.');
+  if (floating) notes.push('Turn the preview to see the highlighted parts. Any that remain after repair need support.');
+  else if (parts > 1) notes.push('These parts touch the bed separately. Add a base to join them.');
+  else if (parts && !notes.length) notes.push('One connected part touches the bed.');
+  element('print-note').textContent = notes.join(' ');
+  showPrintModel();
+  empty.hidden = model.cubes.length > 0;
+  exportButton.disabled = exporting || !model.cubes.length;
+}
+
+function refreshColor() {
+  renderer.setColor(settings.color);
+  resetColor.disabled = !settings.color;
+  requestRender();
+}
+
+function refreshModel() {
+  cancelAnimationFrame(modelFrame);
+  modelFrame = 0;
+  sourceModel = createModel(settings.message1, settings.message2, settings.spacing, settings);
+  printAnalysis = inspectPrint(sourceModel);
+  refreshColor();
+  refreshPrint();
+  updateRange(spacing, settings.spacing);
+  spacingValue.value = settings.spacing;
+  viewWords[0].textContent = settings.message1;
+  viewWords[1].textContent = settings.message2;
+}
+
+function queueModelRefresh() {
+  if (!modelFrame) modelFrame = requestAnimationFrame(refreshModel);
+}
+
+for (const input of fontInputs) {
+  for (const [id, name] of Object.entries(fonts)) input.add(new Option(name, id));
+  input.addEventListener('change', () => {
+    settings[input.id] = input.value;
+    if (linkFonts.checked) settings.font1 = settings.font2 = input.value;
+    syncFonts();
+    saveSettings();
+    refreshModel();
+  });
+}
+
+function syncFonts() {
+  fontInputs[0].value = settings.font1;
+  fontInputs[1].value = settings.font2;
+}
+
+linkFonts.addEventListener('change', () => {
+  if (!linkFonts.checked || settings.font1 === settings.font2) return;
+  settings.font2 = settings.font1;
+  syncFonts();
+  saveSettings();
+  refreshModel();
+});
 
 function cancelMotion() {
   cancelAnimationFrame(animation);
@@ -146,10 +229,14 @@ function cycle(yaw = 0) {
 function restoreSettings() {
   cancelMotion();
   settings = readSettings(location.search);
+  if (!location.search) settings.font1 = settings.font2 = 'grotesk';
+  if (settings.font1 !== settings.font2) linkFonts.checked = false;
+  syncFonts();
   messages[0].value = settings.message1;
   messages[1].value = settings.message2;
   color.value = settings.color ?? defaultColor;
   cycleInput.checked = settings.isCycling;
+  if (settings.repair || settings.base || settings.bridge) printCheck.open = true;
   shareFallback.hidden = true;
   refreshModel();
   if (settings.isCycling) cycle();
@@ -166,7 +253,7 @@ for (const [index, input] of messages.entries()) {
     }
     settings[`message${index + 1}`] = text.trim();
     saveSettings();
-    refreshModel();
+    queueModelRefresh();
   });
   input.addEventListener('compositionend', () => input.dispatchEvent(new Event('input')));
 }
@@ -177,6 +264,17 @@ for (const button of document.querySelectorAll('[data-pair]')) {
     messages[0].value = settings.message1;
     messages[1].value = settings.message2;
     camera.zoom = 1;
+    settings.repair = settings.base = settings.bridge = false;
+    if (button.dataset.font) {
+      settings.font1 = settings.font2 = button.dataset.font;
+      syncFonts();
+    }
+    if (button.hasAttribute('data-inspect')) printCheck.open = true;
+    if (button.hasAttribute('data-preview-angle')) {
+      stopCycle();
+      camera.yaw = Number(button.dataset.previewAngle);
+      camera.pitch = 0;
+    }
     saveSettings();
     refreshModel();
   });
@@ -185,13 +283,13 @@ for (const button of document.querySelectorAll('[data-pair]')) {
 spacing.addEventListener('input', () => {
   settings.spacing = Number(spacing.value);
   saveSettings();
-  refreshModel();
+  queueModelRefresh();
 });
 
 color.addEventListener('input', () => {
   settings.color = color.value;
   saveSettings();
-  refreshModel();
+  refreshColor();
 });
 
 resetColor.addEventListener('click', () => {
@@ -199,8 +297,18 @@ resetColor.addEventListener('click', () => {
   color.value = defaultColor;
   color.focus();
   saveSettings();
-  refreshModel();
+  refreshColor();
 });
+
+printCheck.addEventListener('toggle', showPrintModel);
+for (const input of [repair, bridge, base]) {
+  input.addEventListener('change', () => {
+    settings[input.id] = input.checked;
+    saveSettings();
+    if (modelFrame) refreshModel();
+    else refreshPrint();
+  });
+}
 
 for (const button of views) button.addEventListener('click', () => {
   stopCycle();
@@ -302,6 +410,8 @@ element('share').addEventListener('click', async () => {
 });
 
 exportButton.addEventListener('click', () => {
+  if (modelFrame) refreshModel();
+  if (!model.cubes.length) return;
   const filename = [settings.message1, settings.message2].join('_').toLowerCase().replaceAll(' ', '-');
   exporting = true;
   exportButton.disabled = true;

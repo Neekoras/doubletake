@@ -52,16 +52,24 @@
             <div class="message front">
               <label for="message1"><span class="view-dot" aria-hidden="true"></span>Front message</label>
               <input type="text" id="message1" name="message1" maxlength="64" value="H" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="text-help">
+              <label class="font-field" for="font1">Front font</label>
+              <select id="font1" name="font1"></select>
             </div>
             <div class="message side">
               <label for="message2"><span class="view-dot" aria-hidden="true"></span>Side message</label>
               <input type="text" id="message2" name="message2" maxlength="64" value="W" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="text-help">
+              <label class="font-field" for="font2">Side font</label>
+              <select id="font2" name="font2"></select>
             </div>
           </div>
+          <label class="link-fonts"><input type="checkbox" id="link-fonts"> Use the same font on both sides</label>
           <p id="text-help">Letters A to Z and spaces, up to 64 characters each.</p>
           <div class="examples" aria-label="Example message pairs">
             <span>Try</span>
-            <button type="button" data-pair="HELLO/WORLD">Hello / World</button>
+            <button type="button" data-pair="H/W" aria-label="H / W example">H / W</button>
+            <button type="button" data-pair="M/W" data-inspect data-preview-angle="15" data-font="classic" aria-label="M / W print repair example">M / W</button>
+            <button type="button" data-pair="HELLO/WORLD" data-inspect>Hello / World</button>
+            <button type="button" data-pair="DOUBLE/TAKE" data-inspect>Double / Take</button>
             <button type="button" data-pair="GOOD MORNING/GOOD NIGHT">Good Morning / Good Night</button>
           </div>
         </div>
@@ -77,6 +85,23 @@
               <label for="color">Color</label>
               <input type="color" id="color" value="#7a92ac">
               <button type="button" id="reset-color" aria-label="Restore the default two-tone color" disabled>Two-tone</button>
+            </div>
+          </div>
+        </details>
+        <details class="print-check" id="print-check">
+          <summary>Print Check <span id="print-summary"></span></summary>
+          <div class="print-content">
+            <p id="print-empty" hidden>Enter both messages to check the print.</p>
+            <div id="print-results" hidden>
+              <dl class="print-stats">
+                <div><dt>Solid parts</dt><dd id="print-parts">0</dd></div>
+                <div><dt>Floating parts</dt><dd id="print-floating">0</dd></div>
+              </dl>
+              <p id="print-note" role="status"></p>
+              <label><input type="checkbox" id="repair"> Remove redundant floating parts</label>
+              <label><input type="checkbox" id="bridge"> Connect parts within the silhouettes</label>
+              <label><input type="checkbox" id="base"> Add a base to join grounded parts</label>
+              <p>Check overhangs and supports in your slicer.</p>
             </div>
           </div>
         </details>
@@ -97,7 +122,7 @@
         </details>
         <details>
           <summary>Printing tips</summary>
-          <p>The STL is upright and sized in millimeters. Add a base in your slicer to hold separate pieces in place. Use supports where needed.</p>
+          <p>The STL is upright and sized in millimeters. Print Check finds separate pieces and can add a base beneath the letters.</p>
         </details>
         <a href="https://github.com/Omri-Shavit/SilhouetteIllusion">Inspired by Silhouette Illusion</a>
       </aside>
