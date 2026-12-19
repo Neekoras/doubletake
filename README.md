@@ -2,7 +2,7 @@
 
 [Open Doubletake](https://shadow.neekoras.com/) to turn two messages into a 3D sculpture that reads differently from the front and side. The browser builds the mesh and exports an upright, millimeter-scale STL. Share links carry the messages, fonts, finish, and print options.
 
-Select **Reveal both views** to see the sculpture line up with the front message and then turn 90° to reveal the side message. Drag the sculpture to orbit it yourself. With reduced motion, the reveal control jumps to one reading at a time. **Compare silhouettes** shows both orthographic projections side by side, drawn from the occupied cells of the current model, including the base if one has been added.
+Select **Reveal both views** to fit the sculpture to the stage, line it up with the front message, and then turn 90° to reveal the side message. Drag the sculpture to orbit it yourself. With reduced motion, the reveal control jumps to one reading at a time. **Compare silhouettes** shows both orthographic projections side by side, drawn from the occupied cells of the current model, including the base if one has been added.
 
 Choose a font independently for each view, or link the two font controls to use the front font on both and keep later changes in sync. The workbench opens in Grotesk Sans. Older settings links without font parameters still use Classic Blocks.
 

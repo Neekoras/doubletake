@@ -179,16 +179,32 @@ function canvasRenderer(ctx) {
       }
       for (const face of visible) face.depth = dot(face.center, depth);
       visible.sort((a, b) => b.depth - a.depth);
-      // Close subpixel seams between the unmerged faces in angled views.
-      ctx.lineWidth = 1.15;
-      for (const { corners, style, highlighted } of visible) {
-        ctx.beginPath();
-        for (const point of corners) ctx.lineTo((1 + dot(point, right)) * width / 2, (1 - dot(point, up)) * height / 2);
+      const horizontal = right.map(value => value * width / 2);
+      const vertical = up.map(value => -value * height / 2);
+      const pad = horizontal.map((value, axis) => 0.65 / (Math.hypot(value, vertical[axis]) || 1));
+      // Batch adjacent fills without changing the painter's order. Slight
+      // overlap along each angled face closes seams without a second stroke.
+      let paint;
+      for (const { center, corners, style, highlighted } of visible) {
+        const tint = highlighted ? warningStyles[style] : cssColors[style];
+        if (tint !== paint) {
+          if (paint) ctx.fill();
+          ctx.beginPath();
+          ctx.fillStyle = paint = tint;
+        }
+        for (let index = 0; index < corners.length; index++) {
+          const point = corners[index];
+          const dx = point[0] + Math.sign(point[0] - center[0]) * pad[0];
+          const dy = point[1] + Math.sign(point[1] - center[1]) * pad[1];
+          const dz = point[2] + Math.sign(point[2] - center[2]) * pad[2];
+          const x = width / 2 + dx * horizontal[0] + dy * horizontal[1] + dz * horizontal[2];
+          const y = height / 2 + dx * vertical[0] + dy * vertical[1] + dz * vertical[2];
+          if (index === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
         ctx.closePath();
-        ctx.fillStyle = ctx.strokeStyle = highlighted ? warningStyles[style] : cssColors[style];
-        ctx.stroke();
-        ctx.fill();
       }
+      if (paint) ctx.fill();
     },
   };
 }

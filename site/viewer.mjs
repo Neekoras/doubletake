@@ -217,17 +217,18 @@ function stopCycle() {
   saveSettings();
 }
 
-function turnTo(yaw, { next, duration = null, lift = 19 } = {}) {
+function turnTo(yaw, { next, duration = null, lift = 19, zoom = null } = {}) {
   const origin = { ...camera };
   const distance = shortest(origin.yaw, yaw);
   const finish = () => {
     targetYaw = null;
     camera.yaw = yaw;
     camera.pitch = 0;
+    if (zoom !== null) camera.zoom = zoom;
     requestRender();
     next?.();
   };
-  if (reducedMotion.matches || (!distance && !origin.pitch)) {
+  if (reducedMotion.matches || (!distance && !origin.pitch && (zoom === null || origin.zoom === zoom))) {
     finish();
     return;
   }
@@ -245,6 +246,7 @@ function turnTo(yaw, { next, duration = null, lift = 19 } = {}) {
     const eased = t * t * (3 - 2 * t);
     camera.yaw = origin.yaw + distance * eased;
     camera.pitch = origin.pitch * (1 - eased) + Math.sin(Math.PI * eased) * arc;
+    if (zoom !== null) camera.zoom = origin.zoom + (zoom - origin.zoom) * eased;
     requestRender();
     animation = requestAnimationFrame(tick);
   }
@@ -361,12 +363,12 @@ revealButton.addEventListener('click', () => {
   if (wasRevealing) return;
   if (reducedMotion.matches) {
     const yaw = camera.yaw === 0 && camera.pitch === 0 ? 90 : 0;
-    turnTo(yaw);
+    turnTo(yaw, { zoom: 1 });
     announceReading(yaw);
     return;
   }
   revealing = true;
-  turnTo(0, { duration: 570, next: () => {
+  turnTo(0, { duration: 570, zoom: 1, next: () => {
     announceReading(0);
     timer = setTimeout(revealSide, 720);
   } });
@@ -375,7 +377,11 @@ revealButton.addEventListener('click', () => {
 projectionToggle.addEventListener('click', () => {
   projectionPanel.hidden = !projectionPanel.hidden;
   projectionToggle.setAttribute('aria-expanded', !projectionPanel.hidden);
+  if (projectionPanel.hidden) return;
   refreshProjections();
+  const clipped = projectionPanel.getBoundingClientRect().bottom + 8 - window.innerHeight;
+  const aboveToggle = projectionToggle.getBoundingClientRect().top - 8;
+  if (clipped > 0 && aboveToggle > 0) window.scrollBy(0, Math.min(clipped, aboveToggle));
 });
 
 rotation.addEventListener('input', () => {
@@ -511,12 +517,16 @@ exportButton.addEventListener('click', () => {
 
 reducedMotion.addEventListener('change', () => {
   const destination = targetYaw;
+  const wasRevealing = revealing;
   cancelMotion();
   if (settings.isCycling) {
     const nearest = Math.abs(shortest(camera.yaw, 0)) <= Math.abs(shortest(camera.yaw, 90)) ? 0 : 90;
     cycle(destination ?? nearest);
   } else if (destination !== null) {
-    turnTo(destination);
+    turnTo(destination, {
+      zoom: wasRevealing ? 1 : null,
+      next: wasRevealing ? () => announceReading(destination) : undefined,
+    });
   }
   requestRender();
 });

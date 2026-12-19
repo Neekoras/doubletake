@@ -181,6 +181,28 @@ test('the reveal reaches both readings and gives control back during the front h
   await expect(side).toHaveAttribute('aria-pressed', 'false');
 });
 
+test('reveal fits a zoomed sculpture and announces the reading if motion is reduced mid-turn', async ({ page }) => {
+  const side = page.locator('[data-angle="90"]');
+  const canvas = page.locator('#stage canvas:visible');
+  const reveal = page.locator('#reveal');
+  await side.click();
+  await expect(side).toHaveAttribute('aria-pressed', 'true');
+  const fitted = await canvas.screenshot();
+  const zoom = page.getByRole('button', { name: 'Zoom in' });
+  await zoom.click();
+  await zoom.click();
+  await expect.poll(async () => (await canvas.screenshot()).equals(fitted)).toBe(false);
+
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(reveal).toHaveText('Reveal both views');
+  await reveal.click();
+  await expect(page.locator('#view-label')).toHaveText('Turning to side');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(side).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#reveal-status')).toHaveText('Side reads W.');
+  await expect.poll(async () => (await canvas.screenshot()).equals(fitted)).toBe(true);
+});
+
 test('comparison follows live edited geometry and recovers from empty input', async ({ page }) => {
   const compare = page.locator('#projection-toggle');
   const panel = page.locator('#projection-panel');
@@ -190,6 +212,7 @@ test('comparison follows live edited geometry and recovers from empty input', as
   await expect(panel).toBeHidden();
   await compare.click();
   await expect(compare).toHaveAttribute('aria-expanded', 'true');
+  await expect(panel).toBeInViewport({ ratio: 0.95 });
   await expect(front).toBeVisible();
   await expect(side).toBeVisible();
   await expect(front).toHaveAccessibleName('Front silhouette: H');
