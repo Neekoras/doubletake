@@ -4,49 +4,77 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="Make one sculpture that reads two different messages at a quarter turn.">
-    <meta name="theme-color" content="#17191f">
+    <meta name="theme-color" content="#f6f2e9">
     <title>Doubletake | Two-sided sculptures</title>
     <link rel="icon" href="./favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="./style.css">
     <script type="module" src="./viewer.mjs"></script>
   </head>
   <body>
-    <a class="skip" href="#work">Skip to the workbench</a>
+    <a class="skip" href="#messages-heading">Skip to the workbench</a>
     <header class="masthead">
       <h1 class="brand"><span class="mark" aria-hidden="true"></span>Doubletake</h1>
-      <span class="edition">Sculpture workbench</span>
+      <span class="edition">Letter sculpture studio</span>
     </header>
     <main id="work" tabindex="-1">
       <section class="exhibit" aria-label="Sculpture viewer">
-        <div class="camera-toolbar">
-          <div class="view-picks" role="group" aria-label="Sculpture views">
-            <button class="front" type="button" data-angle="0" aria-pressed="false">Front <strong>H</strong></button>
-            <button class="side" type="button" data-angle="90" aria-pressed="false">Side <strong>W</strong></button>
-          </div>
-          <div class="zoom" role="group" aria-label="Zoom">
-            <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
-            <button type="button" id="fit" aria-label="Fit sculpture to view">Fit</button>
-            <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
-          </div>
-        </div>
+        <header class="gallery-heading">
+          <p class="eyebrow">The sculpture</p>
+          <h2>One shape, two views</h2>
+        </header>
         <div class="stage" id="stage" tabindex="0" role="group" aria-label="Sculpture preview" aria-describedby="orbit-help">
           <canvas id="sculpture" role="img" aria-label="Sculpture at an angle"></canvas>
           <canvas id="fallback" role="img" aria-label="Sculpture at an angle" hidden></canvas>
           <div class="stage-meta">
             <span id="view-label" aria-hidden="true">Angled view</span><span id="angle" aria-hidden="true">32°</span>
-            <p id="orbit-help">Drag to turn. <span class="sr-only">With the preview focused, use the arrow keys to orbit or the mouse wheel to zoom.</span></p>
           </div>
+          <p id="orbit-help">Drag to turn.<span class="pinch-hint"> Pinch to zoom.</span> <span class="sr-only">With the preview focused, use the arrow keys to orbit or the mouse wheel to zoom.</span></p>
           <p id="empty" hidden>Enter both messages to see your sculpture.</p>
+        </div>
+        <div class="camera-toolbar">
+          <button id="reveal" type="button">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <path d="M4 18a13 13 0 0 1 13-13h2m-4-3 4 3-4 3M8 18h11V9"/>
+            </svg>
+            <span id="reveal-label">Reveal both views</span>
+          </button>
+          <div class="view-picks" role="group" aria-label="Sculpture views">
+            <button class="front" type="button" data-angle="0" aria-pressed="false">Front <strong>H</strong></button>
+            <button class="side" type="button" data-angle="90" aria-pressed="false">Side <strong>W</strong></button>
+          </div>
         </div>
         <div class="transport">
           <label for="rotation">Rotation</label>
           <input id="rotation" type="range" min="0" max="359" value="32" aria-valuetext="32 degrees, angled view">
           <label class="cycle"><input type="checkbox" id="cycle" role="switch"><span class="switch-track" aria-hidden="true"></span>Auto-turn</label>
         </div>
+        <div class="camera-tools">
+          <button type="button" id="projection-toggle" aria-expanded="false" aria-controls="projection-panel">Compare silhouettes</button>
+          <div class="zoom" role="group" aria-label="Zoom">
+            <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
+            <button type="button" id="fit" aria-label="Fit sculpture to view">Fit</button>
+            <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+          </div>
+        </div>
+        <section id="projection-panel" aria-label="Silhouette comparison" hidden>
+          <div id="projection-views">
+            <figure class="front">
+              <figcaption>Front <span aria-hidden="true">0°</span></figcaption>
+              <canvas id="projection-front" role="img" aria-label="Front silhouette"></canvas>
+            </figure>
+            <figure class="side">
+              <figcaption>Side <span aria-hidden="true">90°</span></figcaption>
+              <canvas id="projection-side" role="img" aria-label="Side silhouette"></canvas>
+            </figure>
+          </div>
+          <p id="projection-empty" hidden>Enter both messages to compare silhouettes.</p>
+          <p class="projection-caption">These silhouettes come from the solid you’re turning, including the base if you add one.</p>
+        </section>
       </section>
       <section class="editor" aria-labelledby="messages-heading">
-        <h2 id="messages-heading">Messages</h2>
-        <p class="editor-intro">Select Front or Side above the sculpture to read each message.</p>
+        <p class="eyebrow">The workbench</p>
+        <h2 id="messages-heading" tabindex="-1">Messages</h2>
+        <p class="editor-intro">Write one message for each view.</p>
         <div class="messages">
           <div class="message-fields">
             <div class="message front">
@@ -62,8 +90,8 @@
               <select id="font2" name="font2"></select>
             </div>
           </div>
-          <label class="link-fonts"><input type="checkbox" id="link-fonts"> Use the same font on both sides</label>
           <p id="text-help">Letters A to Z and spaces, up to 64 characters each.</p>
+          <label class="link-fonts"><input type="checkbox" id="link-fonts"> Use the same font on both sides</label>
           <div class="examples" aria-label="Example message pairs">
             <span>Try</span>
             <button type="button" data-pair="H/W" aria-label="H / W example">H / W</button>
