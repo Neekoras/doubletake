@@ -90,6 +90,8 @@ test('Canvas fallback draws the floating overlay and responds to color and repai
   await page.getByRole('button', { name: 'M / W print repair example' }).click();
   const canvas = page.locator('#fallback');
   await expect(canvas).toBeVisible();
+  await page.getByText('Finish options', { exact: true }).click();
+  await page.locator('#color').fill('#2266cc');
   const warmPixels = () => canvas.evaluate(element => {
     const pixels = element.getContext('2d').getImageData(0, 0, element.width, element.height).data;
     let count = 0;
@@ -101,7 +103,6 @@ test('Canvas fallback draws the floating overlay and responds to color and repai
   await expect.poll(warmPixels).toBeGreaterThan(0);
   await page.getByRole('checkbox', { name: 'Remove redundant floating parts' }).check();
   await expect.poll(warmPixels).toBe(0);
-  await page.getByText('Finish options', { exact: true }).click();
   await page.locator('#color').fill('#dd8822');
   await expect.poll(warmPixels).toBeGreaterThan(0);
 });
@@ -142,4 +143,97 @@ test('connect parts in both silhouettes and restore the operation from its URL',
   await expect(bridge).toBeChecked();
   await expect(page.locator('#print-floating')).toHaveText('0');
   await checkDownload(page, 'DOUBLE', 'TAKE', { font1: 'grotesk', font2: 'grotesk', bridge: true });
+});
+
+test('reduced-motion reveal holds each reading until the next activation', async ({ page }) => {
+  const reveal = page.locator('#reveal');
+  await expect(reveal).toHaveText('Show front view');
+  await reveal.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-angle="0"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#reveal-status')).toHaveText('Front reads H.');
+  await expect(reveal).toHaveText('Show side view');
+  await expect(reveal).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-angle="90"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#reveal-status')).toHaveText('Side reads W.');
+  await expect(reveal).toHaveText('Show front view');
+  await expect(page.getByRole('switch', { name: 'Auto-turn' })).not.toBeChecked();
+});
+
+test('the reveal reaches both readings and gives control back during the front hold', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const reveal = page.locator('#reveal');
+  const front = page.locator('[data-angle="0"]');
+  const side = page.locator('[data-angle="90"]');
+  await reveal.click();
+  await expect(front).toHaveAttribute('aria-pressed', 'true');
+  await expect(side).toHaveAttribute('aria-pressed', 'true');
+  await expect(reveal).toHaveText('Reveal both views');
+
+  await reveal.click();
+  await expect(front).toHaveAttribute('aria-pressed', 'true');
+  const rotation = page.getByRole('slider', { name: 'Rotation' });
+  await rotation.fill('32');
+  await expect(reveal).toHaveText('Reveal both views');
+  await page.waitForTimeout(760); // A stray hold timer would have begun the second leg by now.
+  await expect(rotation).toHaveValue('32');
+  await expect(side).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('reveal fits a zoomed sculpture and announces the reading if motion is reduced mid-turn', async ({ page }) => {
+  const side = page.locator('[data-angle="90"]');
+  const canvas = page.locator('#stage canvas:visible');
+  const reveal = page.locator('#reveal');
+  await side.click();
+  await expect(side).toHaveAttribute('aria-pressed', 'true');
+  const fitted = await canvas.screenshot();
+  const zoom = page.getByRole('button', { name: 'Zoom in' });
+  await zoom.click();
+  await zoom.click();
+  await expect.poll(async () => (await canvas.screenshot()).equals(fitted)).toBe(false);
+
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(reveal).toHaveText('Reveal both views');
+  await reveal.click();
+  await expect(page.locator('#view-label')).toHaveText('Turning to side');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(side).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#reveal-status')).toHaveText('Side reads W.');
+  await expect.poll(async () => (await canvas.screenshot()).equals(fitted)).toBe(true);
+});
+
+test('comparison follows live edited geometry and recovers from empty input', async ({ page }) => {
+  const compare = page.locator('#projection-toggle');
+  const panel = page.locator('#projection-panel');
+  const front = page.locator('#projection-front');
+  const side = page.locator('#projection-side');
+  const bitmap = locator => locator.evaluate(canvas => canvas.toDataURL());
+  await expect(panel).toBeHidden();
+  await compare.click();
+  await expect(compare).toHaveAttribute('aria-expanded', 'true');
+  await expect(panel).toBeInViewport({ ratio: 0.95 });
+  await expect(front).toBeVisible();
+  await expect(side).toBeVisible();
+  await expect(front).toHaveAccessibleName('Front silhouette: H');
+  await expect(side).toHaveAccessibleName('Side silhouette: W');
+  const originalWidth = await front.evaluate(canvas => canvas.width);
+  await page.setViewportSize({ width: 320, height: 740 });
+  await expect.poll(() => front.evaluate(canvas => canvas.width)).toBeLessThan(originalWidth);
+  const initial = await bitmap(front);
+
+  const input = page.getByRole('textbox', { name: 'Front message' });
+  await input.fill('A B');
+  await expect(front).toHaveAccessibleName('Front silhouette: A B');
+  await expect.poll(() => bitmap(front)).not.toBe(initial);
+  await input.fill('');
+  await expect(page.locator('#projection-empty')).toBeVisible();
+  await expect(front).toBeHidden();
+  await expect(page.locator('#reveal')).toBeDisabled();
+  await input.fill('HELLO');
+  await expect(front).toHaveAccessibleName('Front silhouette: HELLO');
+  await expect(front).toBeVisible();
+  await compare.click();
+  await expect(panel).toBeHidden();
+  await expect(compare).toHaveAttribute('aria-expanded', 'false');
 });

@@ -1,6 +1,7 @@
 import { createModel } from './model.mjs';
 import { fonts } from './alphabet.mjs';
 import { inspectPrint, preparePrint } from './print-check.mjs';
+import { drawProjections } from './projections.mjs';
 import { createRenderer } from './renderer.mjs';
 import { cleanMessage, readSettings, settingsURL } from './settings.mjs';
 
@@ -28,6 +29,14 @@ const repair = element('repair');
 const bridge = element('bridge');
 const base = element('base');
 const cycleInput = element('cycle');
+const revealButton = element('reveal');
+const revealLabel = element('reveal-label');
+const revealStatus = element('reveal-status');
+const projectionToggle = element('projection-toggle');
+const projectionPanel = element('projection-panel');
+const projectionViews = element('projection-views');
+const projectionEmpty = element('projection-empty');
+const projectionCanvases = [element('projection-front'), element('projection-side')];
 const exportButton = element('export');
 const shareFallback = element('share-fallback');
 const status = element('status');
@@ -41,6 +50,7 @@ let modelFrame = 0;
 let animation = 0;
 let timer = 0;
 let targetYaw = null;
+let revealing = false;
 let exporting = false;
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -61,6 +71,9 @@ function render() {
   const degrees = Math.round(yaw) % 360;
   const label = front ? 'Front view' : side ? 'Side view' : 'Angled view';
   const message = front ? settings.message1 : side ? settings.message2 : '';
+  const revealAction = reducedMotion.matches ? (front ? 'Show side view' : 'Show front view') :
+    revealing ? 'Stop reveal' : 'Reveal both views';
+  if (revealLabel.textContent !== revealAction) revealLabel.textContent = revealAction;
   angle.textContent = `${degrees}°`;
   viewLabel.textContent = targetYaw === null ? label : targetYaw === 0 ? 'Turning to front' : 'Turning to side';
   exhibit.dataset.view = front ? 'front' : side ? 'side' : 'angled';
@@ -93,6 +106,17 @@ function showPrintModel() {
   requestRender();
 }
 
+function refreshProjections() {
+  if (projectionPanel.hidden) return;
+  const hasModel = model.cubes.length > 0;
+  projectionViews.hidden = !hasModel;
+  projectionEmpty.hidden = hasModel;
+  if (!hasModel) return;
+  projectionCanvases[0].setAttribute('aria-label', `Front silhouette: ${settings.message1}`);
+  projectionCanvases[1].setAttribute('aria-label', `Side silhouette: ${settings.message2}`);
+  drawProjections(model, projectionCanvases);
+}
+
 function refreshPrint() {
   preparedPrint = preparePrint(sourceModel, printAnalysis, settings);
   model = preparedPrint.model;
@@ -122,7 +146,10 @@ function refreshPrint() {
   else if (parts && !notes.length) notes.push('One connected part touches the bed.');
   element('print-note').textContent = notes.join(' ');
   showPrintModel();
+  refreshProjections();
   empty.hidden = model.cubes.length > 0;
+  revealButton.disabled = !model.cubes.length;
+  if (revealing && !model.cubes.length) cancelMotion();
   exportButton.disabled = exporting || !model.cubes.length;
 }
 
@@ -176,7 +203,8 @@ linkFonts.addEventListener('change', () => {
 function cancelMotion() {
   cancelAnimationFrame(animation);
   clearTimeout(timer);
-  if (targetYaw !== null) {
+  if (revealing || targetYaw !== null) {
+    revealing = false;
     targetYaw = null;
     requestRender();
   }
@@ -189,33 +217,36 @@ function stopCycle() {
   saveSettings();
 }
 
-function turnTo(yaw, next) {
+function turnTo(yaw, { next, duration = null, lift = 19, zoom = null } = {}) {
   const origin = { ...camera };
   const distance = shortest(origin.yaw, yaw);
   const finish = () => {
     targetYaw = null;
     camera.yaw = yaw;
     camera.pitch = 0;
+    if (zoom !== null) camera.zoom = zoom;
     requestRender();
     next?.();
   };
-  if (reducedMotion.matches || (!distance && !origin.pitch)) {
+  if (reducedMotion.matches || (!distance && !origin.pitch && (zoom === null || origin.zoom === zoom))) {
     finish();
     return;
   }
   targetYaw = yaw;
   requestRender();
   const start = performance.now();
-  const duration = next ? 850 : clamp(170 + Math.abs(distance) * 3.2, 170, 520);
+  const travelTime = duration ?? clamp(170 + Math.abs(distance) * 3.2, 170, 520);
+  const arc = Math.min(lift, Math.abs(distance) * lift / 90);
   function tick(now) {
-    const t = Math.min(1, (now - start) / duration);
+    const t = Math.min(1, (now - start) / travelTime);
     if (t === 1) {
       finish();
       return;
     }
     const eased = t * t * (3 - 2 * t);
     camera.yaw = origin.yaw + distance * eased;
-    camera.pitch = origin.pitch * (1 - eased) + Math.sin(Math.PI * eased) * Math.min(19, Math.abs(distance) * 0.21);
+    camera.pitch = origin.pitch * (1 - eased) + Math.sin(Math.PI * eased) * arc;
+    if (zoom !== null) camera.zoom = origin.zoom + (zoom - origin.zoom) * eased;
     requestRender();
     animation = requestAnimationFrame(tick);
   }
@@ -223,7 +254,18 @@ function turnTo(yaw, next) {
 }
 
 function cycle(yaw = 0) {
-  turnTo(yaw, () => { timer = setTimeout(() => cycle(90 - yaw), 1700); });
+  turnTo(yaw, { duration: 850, next: () => { timer = setTimeout(() => cycle(90 - yaw), 1700); } });
+}
+
+function announceReading(yaw) {
+  revealStatus.textContent = yaw === 0 ? `Front reads ${settings.message1}.` : `Side reads ${settings.message2}.`;
+}
+
+function revealSide() {
+  turnTo(90, { duration: 1120, lift: 24, next: () => {
+    revealing = false;
+    announceReading(90);
+  } });
 }
 
 function restoreSettings() {
@@ -313,6 +355,33 @@ for (const input of [repair, bridge, base]) {
 for (const button of views) button.addEventListener('click', () => {
   stopCycle();
   turnTo(Number(button.dataset.angle));
+});
+
+revealButton.addEventListener('click', () => {
+  const wasRevealing = revealing;
+  stopCycle();
+  if (wasRevealing) return;
+  if (reducedMotion.matches) {
+    const yaw = camera.yaw === 0 && camera.pitch === 0 ? 90 : 0;
+    turnTo(yaw, { zoom: 1 });
+    announceReading(yaw);
+    return;
+  }
+  revealing = true;
+  turnTo(0, { duration: 570, zoom: 1, next: () => {
+    announceReading(0);
+    timer = setTimeout(revealSide, 720);
+  } });
+});
+
+projectionToggle.addEventListener('click', () => {
+  projectionPanel.hidden = !projectionPanel.hidden;
+  projectionToggle.setAttribute('aria-expanded', !projectionPanel.hidden);
+  if (projectionPanel.hidden) return;
+  refreshProjections();
+  const clipped = projectionPanel.getBoundingClientRect().bottom + 8 - window.innerHeight;
+  const aboveToggle = projectionToggle.getBoundingClientRect().top - 8;
+  if (clipped > 0 && aboveToggle > 0) window.scrollBy(0, Math.min(clipped, aboveToggle));
 });
 
 rotation.addEventListener('input', () => {
@@ -448,14 +517,21 @@ exportButton.addEventListener('click', () => {
 
 reducedMotion.addEventListener('change', () => {
   const destination = targetYaw;
+  const wasRevealing = revealing;
   cancelMotion();
   if (settings.isCycling) {
     const nearest = Math.abs(shortest(camera.yaw, 0)) <= Math.abs(shortest(camera.yaw, 90)) ? 0 : 90;
     cycle(destination ?? nearest);
   } else if (destination !== null) {
-    turnTo(destination);
+    turnTo(destination, {
+      zoom: wasRevealing ? 1 : null,
+      next: wasRevealing ? () => announceReading(destination) : undefined,
+    });
   }
+  requestRender();
 });
 window.addEventListener('popstate', restoreSettings);
 new ResizeObserver(requestRender).observe(stage);
+const projectionObserver = new ResizeObserver(refreshProjections);
+for (const canvas of projectionCanvases) projectionObserver.observe(canvas);
 restoreSettings();

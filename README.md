@@ -2,6 +2,8 @@
 
 [Open Doubletake](https://shadow.neekoras.com/) to turn two messages into a 3D sculpture that reads differently from the front and side. The browser builds the mesh and exports an upright, millimeter-scale STL. Share links carry the messages, fonts, finish, and print options.
 
+Select **Reveal both views** to fit the sculpture to the stage, line it up with the front message, and then turn 90° to reveal the side message. Drag the sculpture to orbit it yourself. With reduced motion, the reveal control jumps to one reading at a time. **Compare silhouettes** shows both orthographic projections side by side, drawn from the occupied cells of the current model, including the base if one has been added.
+
 Choose a font independently for each view, or link the two font controls to use the front font on both and keep later changes in sync. The workbench opens in Grotesk Sans. Older settings links without font parameters still use Classic Blocks.
 
 ## Print Check
@@ -43,7 +45,7 @@ npx playwright install chromium firefox webkit
 npm run test:browser
 ```
 
-The browser tests exercise the independent font controls, repair and base tools, a shared-link round trip, byte-checked downloads, mobile tap, and Canvas 2D rendering.
+The browser tests exercise the quarter-turn reveal and its interruption, reduced-motion navigation, live silhouette comparison, independent font controls, repair and base tools, a shared-link round trip, byte-checked downloads, mobile tap, and Canvas 2D rendering.
 
 While the workbench server is running, use `npm run benchmark -- http://127.0.0.1:4387` to sample 64-character edits and Classic Blocks STL encoding in Chromium. To compare against the previous workbench (`e9a206a`), serve its `site/` directory on a second port and pass it as a second URL. The script reports input-handler time separately from time to the second animation-frame callback. The STL benchmark times encoding only and prints the output size and SHA-256 for comparison.
 
