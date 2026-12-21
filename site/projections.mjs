@@ -34,11 +34,26 @@ export function drawProjections(model, [frontCanvas, sideCanvas]) {
     const context = canvas.getContext('2d');
     if (!context) continue;
     context.clearRect(0, 0, width, height);
-    if (!model.cubes.length) continue;
+    if (!model.indices && !model.cubes.length) continue;
 
     const horizontal = model.edges[axis];
     const physicalWidth = horizontal.at(-1) - horizontal[0];
     const scale = Math.min(Math.max(1, width - 2 * margin) / physicalWidth, capHeight / physicalHeight);
+    if (model.projections) {
+      context.save();
+      context.translate((width-physicalWidth*scale)/2,(height+physicalHeight*scale)/2);
+      context.scale(scale,-scale);
+      context.fillStyle = getComputedStyle(canvas).getPropertyValue(color).trim();
+      context.beginPath();
+      for (const loop of model.projections[axis/2]) {
+        context.moveTo(...loop[0]);
+        for (const p of loop) context.lineTo(...p);
+        context.closePath();
+      }
+      context.fill('evenodd');
+      context.restore();
+      continue;
+    }
     const x = pixelEdges(horizontal, (width - physicalWidth * scale) / 2, scale);
     const y = pixelEdges(vertical, (height + physicalHeight * scale) / 2, -scale);
 

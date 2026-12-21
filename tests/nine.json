@@ -1,0 +1,119 @@
+[
+  {
+    "pair": [
+      "text",
+      "text"
+    ],
+    "samples": [
+      490,
+      322
+    ],
+    "link": "http://127.0.0.1:4807/?message1=YES&message2=NO&font1=grotesk&font2=grotesk",
+    "bytes": 1137084,
+    "sha": "c4f754f204bd040a38391ad04469b1ae26ce418711dacac1c688e6e887246014"
+  },
+  {
+    "pair": [
+      "text",
+      "image"
+    ],
+    "samples": [
+      1470,
+      1554
+    ],
+    "link": "http://127.0.0.1:4807/?message1=YES&font1=grotesk&font2=grotesk&artwork=1#art=1.t.ikAAAgAAAAAQAAAAAIAAAAAOAAAAAHAAAAAHwAAAAD4AAAAD-AAAAB_AAAAB_wAAAA_4AAAA_-AAAAf_AAAAf_wAAAf_8AAAf__AAAf__gAAP__4AAP__-AAP___gAP___4AP___-AP____gP____4P____-P_____n_____3________________________________________________-_____-f_____H_____B_____Af____AH_4__AA_wH-A~000878477.end",
+    "bytes": 8913684,
+    "sha": "015d91be535460cfff1615b9462637845f2614208fe9b28694d9ed1c92f2494b"
+  },
+  {
+    "pair": [
+      "text",
+      "draw"
+    ],
+    "samples": [
+      1470,
+      2226
+    ],
+    "link": "http://127.0.0.1:4807/?message1=YES&font1=grotesk&font2=grotesk&artwork=1#art=1.t.d0PwBgADAH4_8HwAfB_7_-YwBjP___-AwGA___P-AwYD_n-9_Aggf3v_8_BjB-f__8_DGH5__3s_DYfm9_vYfHx8N7__YfHHw3_vfYfOfDfeefwfd8H88-fwf_wfz48_4__j_nh8f8_-f8fB8P____h8B8H___8HwD8D___gfgD-B__8D-AD_4__j_4AB______AAA_____4AAD_____4AAPx___H4AA_D__-H4AB4P__-DwAHw_P5-HwAPD4fw-HgAePx_x-PAB4_D_h-PADx-H_D8eAHz8f_H58AHvw_-H7wAPfj_-P3gAf-Pu-P_AAeA-c-A8AA_D85-H4AA__wB__gAA__AB_-AAA_4AA_4AAAfgAA_AA~001250883.end",
+    "bytes": 19232484,
+    "sha": "0cb1a8ed7a10a0b2a749dc89b472ca663fb0a96e6908111ffecf2ae19f4e36d1"
+  },
+  {
+    "pair": [
+      "image",
+      "text"
+    ],
+    "samples": [
+      882,
+      966
+    ],
+    "link": "http://127.0.0.1:4807/?message2=NO&font1=grotesk&font2=grotesk&artwork=1#art=1.iUA-AAP4AD_wA__AP_4D__Af_8H__gf_8B__gH__gf_-D__4f__D_z4__AH_4A__AH_4A__AH_4A__AH_4A__AH_wA_-AP_wD_-Af_8D__wf_-D__wf_-B__wP_8A_94P_gB_-Af_4BP_AB54AOAA~000511628.t.end",
+    "bytes": 5329284,
+    "sha": "4c9a9bbceb5e2c9d64c47d231f62b391969ea22729d1cd80fe19701fa24a8545"
+  },
+  {
+    "pair": [
+      "image",
+      "image"
+    ],
+    "samples": [
+      882,
+      1554
+    ],
+    "link": "http://127.0.0.1:4807/?font1=grotesk&font2=grotesk&artwork=1#art=1.iUA-AAP4AD_wA__AP_4D__Af_8H__gf_8B__gH__gf_-D__4f__D_z4__AH_4A__AH_4A__AH_4A__AH_4A__AH_wA_-AP_wD_-Af_8D__wf_-D__wf_-B__wP_8A_94P_gB_-Af_4BP_AB54AOAA~000511628.ikAAAgAAAAAQAAAAAIAAAAAOAAAAAHAAAAAHwAAAAD4AAAAD-AAAAB_AAAAB_wAAAA_4AAAA_-AAAAf_AAAAf_wAAAf_8AAAf__AAAf__gAAP__4AAP__-AAP___gAP___4AP___-AP____gP____4P____-P_____n_____3________________________________________________-_____-f_____H_____B_____Af____AH_4__AA_wH-A~000878477.end",
+    "bytes": 4247484,
+    "sha": "277bd116173358937d91159ca53fe9ad3f5aa13a63f0e761bbea9103cb3404cc"
+  },
+  {
+    "pair": [
+      "image",
+      "draw"
+    ],
+    "samples": [
+      882,
+      2226
+    ],
+    "link": "http://127.0.0.1:4807/?font1=grotesk&font2=grotesk&artwork=1#art=1.iUA-AAP4AD_wA__AP_4D__Af_8H__gf_8B__gH__gf_-D__4f__D_z4__AH_4A__AH_4A__AH_4A__AH_4A__AH_wA_-AP_wD_-Af_8D__wf_-D__wf_-B__wP_8A_94P_gB_-Af_4BP_AB54AOAA~000511628.d0PwBgADAH4_8HwAfB_7_-YwBjP___-AwGA___P-AwYD_n-9_Aggf3v_8_BjB-f__8_DGH5__3s_DYfm9_vYfHx8N7__YfHHw3_vfYfOfDfeefwfd8H88-fwf_wfz48_4__j_nh8f8_-f8fB8P____h8B8H___8HwD8D___gfgD-B__8D-AD_4__j_4AB______AAA_____4AAD_____4AAPx___H4AA_D__-H4AB4P__-DwAHw_P5-HwAPD4fw-HgAePx_x-PAB4_D_h-PADx-H_D8eAHz8f_H58AHvw_-H7wAPfj_-P3gAf-Pu-P_AAeA-c-A8AA_D85-H4AA__wB__gAA__AB_-AAA_4AA_4AAAfgAA_AA~001250883.end",
+    "bytes": 11924484,
+    "sha": "ce5ffcdb576515d239c5ec06537b241d290cee1fcecbbdac07e2ec5482dc8295"
+  },
+  {
+    "pair": [
+      "draw",
+      "text"
+    ],
+    "samples": [
+      1932,
+      966
+    ],
+    "link": "http://127.0.0.1:4807/?message2=NO&font1=grotesk&font2=grotesk&artwork=1#art=1.dtAP-AB_wAD_-Af_wAf_8D__gD__4f__Af__z__-D______8f______5_______v____________________________________________________________________3______-f______4_______D______8H______gP_____8Af_____gA_____8AB_____gAD____8AAH____gAAP___8AAAf___gAAA___8AAAA___AAAAB__4AAAAD__AAAAAH_4AAAAAP_AAAAAAf4AAAAAB_gAAAAAD8AAAAAAHwAAAAAAeAAAAAAB4AAA~001097847.t.end",
+    "bytes": 11429484,
+    "sha": "212b399f1210d90bd5db9936e1821fa9e703fbfb9c59e1b0d48b88b417afe3c4"
+  },
+  {
+    "pair": [
+      "draw",
+      "image"
+    ],
+    "samples": [
+      1932,
+      1554
+    ],
+    "link": "http://127.0.0.1:4807/?font1=grotesk&font2=grotesk&artwork=1#art=1.dtAP-AB_wAD_-Af_wAf_8D__gD__4f__Af__z__-D______8f______5_______v____________________________________________________________________3______-f______4_______D______8H______gP_____8Af_____gA_____8AB_____gAD____8AAH____gAAP___8AAAf___gAAA___8AAAA___AAAAB__4AAAAD__AAAAAH_4AAAAAP_AAAAAAf4AAAAAB_gAAAAAD8AAAAAAHwAAAAAAeAAAAAAB4AAA~001097847.ikAAAgAAAAAQAAAAAIAAAAAOAAAAAHAAAAAHwAAAAD4AAAAD-AAAAB_AAAAB_wAAAA_4AAAA_-AAAAf_AAAAf_wAAAf_8AAAf__AAAf__gAAP__4AAP__-AAP___gAP___4AP___-AP____gP____4P____-P_____n_____3________________________________________________-_____-f_____H_____B_____Af____AH_4__AA_wH-A~000878477.end",
+    "bytes": 6437484,
+    "sha": "c92e36c3f12a651f04951815520f0faa399a34d2933c041bc87a89804d848fc5"
+  },
+  {
+    "pair": [
+      "draw",
+      "draw"
+    ],
+    "samples": [
+      1932,
+      2226
+    ],
+    "link": "http://127.0.0.1:4807/?font1=grotesk&font2=grotesk&artwork=1#art=1.dtAP-AB_wAD_-Af_wAf_8D__gD__4f__Af__z__-D______8f______5_______v____________________________________________________________________3______-f______4_______D______8H______gP_____8Af_____gA_____8AB_____gAD____8AAH____gAAP___8AAAf___gAAA___8AAAA___AAAAB__4AAAAD__AAAAAH_4AAAAAP_AAAAAAf4AAAAAB_gAAAAAD8AAAAAAHwAAAAAAeAAAAAAB4AAA~001097847.d0PwBgADAH4_8HwAfB_7_-YwBjP___-AwGA___P-AwYD_n-9_Aggf3v_8_BjB-f__8_DGH5__3s_DYfm9_vYfHx8N7__YfHHw3_vfYfOfDfeefwfd8H88-fwf_wfz48_4__j_nh8f8_-f8fB8P____h8B8H___8HwD8D___gfgD-B__8D-AD_4__j_4AB______AAA_____4AAD_____4AAPx___H4AA_D__-H4AB4P__-DwAHw_P5-HwAPD4fw-HgAePx_x-PAB4_D_h-PADx-H_D8eAHz8f_H58AHvw_-H7wAPfj_-P3gAf-Pu-P_AAeA-c-A8AA_D85-H4AA__wB__gAA__AB_-AAA_4AA_4AAAfgAA_AA~001250883.end",
+    "bytes": 25945884,
+    "sha": "2f349464657c27857711dcedc88efc2f84789a84866dd39ddd492343c491bed0"
+  }
+]

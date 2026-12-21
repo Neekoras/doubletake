@@ -30,8 +30,8 @@ async function checkDownload(page, first, second, options) {
 }
 
 test('turn, repair and share a sculpture', async ({ page, browser }) => {
-  const front = page.getByRole('button', { name: 'Front M', exact: true });
-  const side = page.getByRole('button', { name: 'Side W', exact: true });
+  const front = page.getByRole('button', { name: 'Show front M', exact: true });
+  const side = page.getByRole('button', { name: 'Show side W', exact: true });
   await page.getByRole('button', { name: 'M / W print repair example' }).click();
   await expect(page.locator('#print-floating')).toHaveText('1');
   await front.click();
@@ -68,7 +68,10 @@ test('base joins the example and the export reflects the selection', async ({ pa
   if (isMobile) await example.tap();
   else await example.click();
   await expect(page.locator('#print-parts')).toHaveText('5');
+  await expect(page.locator('#bed-contact')).toHaveText('334.63 mm²');
+  await expect(page.locator('#xy-run')).toHaveText('1.840 mm');
   await page.getByRole('checkbox', { name: 'Add a base to join grounded parts' }).check();
+  await expect(page.locator('#bed-contact')).toHaveText('443.87 mm²');
   await expect(page.locator('#print-parts')).toHaveText('1');
   await checkDownload(page, 'HELLO', 'WORLD', { base: true });
   await page.getByRole('textbox', { name: 'Front message' }).fill('');
@@ -109,31 +112,81 @@ test('Canvas fallback draws the floating overlay and responds to color and repai
 
 test('choose a font per view, link both fonts, and export that geometry', async ({ page }) => {
   await page.goto('/');
+  await page.getByRole('button', { name: 'Edit sculpture' }).click();
+  await page.getByRole('button', { name: 'Pixel', exact: true }).click();
+  await page.getByRole('button', { name: 'H / W example' }).click();
   const front = page.getByRole('combobox', { name: 'Front font' });
   const side = page.getByRole('combobox', { name: 'Side font' });
-  await expect(front).toHaveValue('grotesk');
-  await front.selectOption('editorial');
-  await side.selectOption('heavy');
-  await expect(front).toHaveValue('editorial');
-  await expect(side).toHaveValue('heavy');
+  const selected = trigger => trigger.locator('[data-slot="select-value"]');
+  async function choose(trigger, name) {
+    await trigger.click();
+    await page.getByRole('option', { name, exact: true }).click();
+    await expect(selected(trigger)).toHaveText(name);
+  }
+  await expect(selected(front)).toHaveText('Grotesk Sans');
+  await choose(front, 'Editorial Serif');
+  await choose(side, 'Heavy Sans');
+  await expect(selected(front)).toHaveText('Editorial Serif');
   await page.reload();
-  await expect(front).toHaveValue('editorial');
-  await expect(side).toHaveValue('heavy');
+  await expect(selected(front)).toHaveText('Editorial Serif');
+  await expect(selected(side)).toHaveText('Heavy Sans');
   await checkDownload(page, 'H', 'W', { font1: 'editorial', font2: 'heavy' });
 
   const link = page.getByRole('checkbox', { name: 'Use the same font on both sides' });
   await link.check();
-  await expect(side).toHaveValue('editorial');
-  await side.selectOption('grotesk');
-  await expect(front).toHaveValue('grotesk');
+  await expect(selected(side)).toHaveText('Editorial Serif');
+  await choose(side, 'Grotesk Sans');
+  await expect(selected(front)).toHaveText('Grotesk Sans');
   await link.uncheck();
-  await side.selectOption('heavy');
-  await expect(front).toHaveValue('grotesk');
+  await choose(side, 'Heavy Sans');
+  await expect(selected(front)).toHaveText('Grotesk Sans');
+});
+
+test('camera and spacing controls update the model and shared settings', async ({ page }) => {
+  await page.getByRole('button', { name: 'Edit sculpture' }).click();
+  const cycle = page.getByRole('switch', { name: 'Auto-turn' });
+  await cycle.click();
+  await expect(cycle).toBeChecked();
+  await expect(page).toHaveURL(/isCycling=true/);
+  const rotation = page.getByRole('slider', { name: 'Rotation' });
+  await expect(page.locator('#rotation [data-slot="slider-track"]')).toBeVisible();
+  await rotation.press('End');
+  await expect(cycle).not.toBeChecked();
+  await expect(page.locator('#angle')).toHaveText('359°');
+  await page.getByText('Finish options', { exact: true }).click();
+  const spacing = page.getByRole('slider', { name: 'Letter spacing' });
+  await spacing.press('ArrowRight');
+  await expect(page.locator('#spacing-value')).toHaveText('0.01');
+  await expect(page).toHaveURL(/spacing=0.01/);
+  await page.reload();
+  await page.getByText('Finish options', { exact: true }).click();
+  await expect(spacing).toHaveValue('0.01');
+});
+
+test('the gallery proofs follow the sculpture through edits and turns', async ({ page }) => {
+  await page.goto('/');
+  const front = page.locator('[data-angle="0"]');
+  const side = page.locator('[data-angle="90"]');
+  await expect(front).toHaveAccessibleName('Show front YES');
+  await expect(side).toHaveAccessibleName('Show side NO');
+  const proof = () => front.locator('canvas').evaluate(canvas => canvas.toDataURL());
+  const yes = await proof();
+  await page.getByRole('button', { name: 'SUN / MOON' }).click();
+  await expect.poll(proof).not.toBe(yes);
+  await side.click();
+  await expect(page.locator('#stage canvas:visible')).toHaveAccessibleName('Side view: MOON');
+  await page.locator('#edit').click();
+  await page.locator('#message1').fill('DAY');
+  await page.getByRole('button', { name: 'Back to gallery' }).click();
+  await expect(front).toHaveAccessibleName('Show front DAY');
+  await front.click();
+  await expect(page.locator('#stage canvas:visible')).toHaveAccessibleName('Front view: DAY');
 });
 
 test('connect parts in both silhouettes and restore the operation from its URL', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Double / Take' }).click();
+  await page.getByRole('button', { name: 'Pixel', exact: true }).click();
   await expect(page.locator('#print-floating')).toHaveText('4');
   const bridge = page.getByRole('checkbox', { name: 'Connect parts within the silhouettes' });
   await bridge.check();
@@ -171,13 +224,20 @@ test('the reveal reaches both readings and gives control back during the front h
   await expect(side).toHaveAttribute('aria-pressed', 'true');
   await expect(reveal).toHaveText('Reveal both views');
 
+  // Keep the 720 ms hold open while the browser driver focuses the slider.
+  const start = new Date('2026-01-01T00:00:00Z');
+  await page.clock.install({ time: start });
+  await page.clock.pauseAt(new Date(start.getTime() + 10000));
   await reveal.click();
+  await page.clock.runFor(650);
   await expect(front).toHaveAttribute('aria-pressed', 'true');
   const rotation = page.getByRole('slider', { name: 'Rotation' });
-  await rotation.fill('32');
+  await expect(rotation).toHaveValue('0');
+  await rotation.press('ArrowRight');
+  await page.clock.runFor(32);
   await expect(reveal).toHaveText('Reveal both views');
-  await page.waitForTimeout(760); // A stray hold timer would have begun the second leg by now.
-  await expect(rotation).toHaveValue('32');
+  await page.clock.runFor(850); // A stray hold timer would have begun the second leg by now.
+  await expect(rotation).toHaveValue('1');
   await expect(side).toHaveAttribute('aria-pressed', 'false');
 });
 

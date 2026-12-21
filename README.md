@@ -1,12 +1,64 @@
 # Doubletake
 
+New sculptures use [Smooth geometry](SMOOTH.md) for both preview and export. Choose **Pixel** for the original block style and grid-specific print repairs. Older links open in Pixel. Both styles support text, drawings and local photo cutouts independently on either side.
+
 [Open Doubletake](https://shadow.neekoras.com/) to turn two messages into a 3D sculpture that reads differently from the front and side. The browser builds the mesh and exports an upright, millimeter-scale STL. Share links carry the messages, fonts, finish, and print options.
 
-Select **Reveal both views** to fit the sculpture to the stage, line it up with the front message, and then turn 90° to reveal the side message. Drag the sculpture to orbit it yourself. With reduced motion, the reveal control jumps to one reading at a time. **Compare silhouettes** shows both orthographic projections side by side, drawn from the occupied cells of the current model, including the base if one has been added.
+Select **Reveal both views** to fit the sculpture to the stage, line it up with the front message, and then turn 90° to reveal the side message. Drag the sculpture to orbit it yourself. With reduced motion, the reveal control jumps to one reading at a time. **Compare silhouettes** shows both orthographic projections side by side, drawn from the Smooth mesh or the occupied Pixel cells, including any added base.
 
-Choose a font independently for each view, or link the two font controls to use the front font on both and keep later changes in sync. The workbench opens in Grotesk Sans. Older settings links without font parameters still use Classic Blocks.
+The gallery opens on **YES / NO** in Grotesk Sans. Select either circular silhouette to turn directly to that reading. **Edit sculpture** brings the workbench into view. Choose a font independently for each view, or link the two font controls to use the front font on both and keep later changes in sync. Older settings links without font parameters still use Classic Blocks.
+
+## Drawing and photos
+
+Hold **Alt** (Option on Mac) and scroll vertically over the canvas to zoom at the pointer. While zoomed in, drag with the middle mouse button to pan without switching tools. Ordinary scrolling and browser zoom keep their usual behavior. Use Fit canvas to reset.
+
+**Download ink PNG** beside the editor title saves the last completed edit on a transparent 768 × 768 canvas. It excludes the original photo, unfinished gestures and fitted-only fixes. Reopening a shared link starts from the fitted shape. Importing a PNG through Image applies the current detail threshold to its transparency.
+
+Even a small eraser mark in an otherwise solid cobalt PNG is enough to use its transparency instead of automatic cutout. Completely opaque images still go through automatic cutout.
+
+In **Edit sculpture**, choose Draw or Image on either side. Brush (B), Eraser (E), Line (L), Fill (F), Pan (H) and Crop (C) work in either editor. Mirror (M) reflects brush, eraser and line strokes. Use the brackets to adjust size. Undo and redo apply to whole gestures. A second finger pans and zooms instead of leaving a mark. An unfinished drawing can be resumed in the same browser tab when session storage is available. Use Front or Use Side commits the shape.
+
+Choose a **Round**, **Chisel** or **Diamond** tip beside Size. Drag Size to preview the tip at the current zoom. With Line selected, hold Shift to snap to 45° steps. With Brush selected, Shift-drag draws a straight line at any angle using the same tip. The eraser stays round.
+
+The drawing proof follows long, fine strokes that would otherwise disappear beside thicker marks. Check the small fitted silhouette before applying: very short strokes, tight gaps and fine corners may still merge or disappear on the 42-row grid. Photos keep their separate coverage threshold.
+
+To clean up a stray island in a drawing or photo, select **Fill** and Shift-click its ink. This removes the connected area in one undoable step. Ink that only touches diagonally stays separate. This uses the same half-opacity boundary as Fill, so faint antialiased edges can remain in a PNG. A normal tap still fills empty space.
+
+Without a keyboard, select **Fill** and turn on **Remove ink**. Tap each unwanted area. Turn it off, switch tools or press F to return to ordinary filling. Mirror settings are kept for the next stroke.
+
+On supported pens, flip to the eraser end to remove ink without switching tools. Flip back to keep drawing. Pan stays in navigation mode with either end.
+
+Turn on **Original** to see the photo through the ink while you trace or erase. It follows zoom, pan and replacement history. The fitted proof and exported sculpture use only the ink.
+
+In the Image editor, choose, paste or drop a local image. Only the first file is used. Web links alone are not imported. Choose Cancel during import to keep editing the current silhouette without waiting for the cutout.
+
+PNG, JPEG and WebP files up to 25 MB are processed locally. Transparent art uses its alpha; opaque photos use a local saliency model. Contrast mode is useful for dark logos on light backgrounds. Invert, adjust Detail or paint over missed edges. Adjustments retain your crop and brush marks. Automatic cutouts can miss fine features and ambiguous subjects. Share links contain the fitted binary artwork and proportions, not photo files, brush history or source pixels.
+
+Switching a view to a drawing or photo leaves its previous text available until you reload. New links omit that hidden text. Switch back to Text before sharing if you want the words included. Existing links can still contain previous messages.
+
+Artwork is fitted to 42 rows with up to 64 columns. Horizontal pitch follows the proportions of the ink, with a minimum width of one grid cell. A horizontal slice needs ink in both views or neither. Partial previews and inputs exceeding 90,000 cells or 36,000 exposed voxel faces before print processing cannot export. A closed mesh may have thin features; check it in your slicer.
+
+The first `npm run dev` or `npm run build` fetches the 4.6 MB [U²-NetP ONNX model](https://huggingface.co/edgetools/u2netp) and verifies its SHA-256. Offline builds can prepopulate `site/u2netp.onnx` with the exact file pinned in `scripts/photo-model.mjs`. The built app serves its own model and WASM runtime. U²-NetP by Xuebin Qin et al. ([upstream](https://github.com/xuebinqin/U-2-Net)) is distributed under [Apache 2.0](site/u2net-license.txt); ONNX Runtime Web is distributed under [MIT](site/ort-license.txt).
+
+### Fix height gaps
+
+The starting column looks for nearby ink in both views while keeping existing center connections. You can move the suggestion before adding each cell. It checks nearby rows, not the connectivity of the whole sculpture.
+
+If one view has ink at a height where the other is blank, select **Fix height gaps**. Place one cell in each highlighted row with the grid or slider. Review the fitted shapes before applying; Undo, Redo and closing the dialog leave the sculpture unchanged until **Apply fixes**. Shared links preserve corrected silhouettes. Editing the original pixels refits that view and replaces its corrections. Matching heights does not guarantee connected parts: use Print Check before exporting.
 
 ## Print Check
+
+Choose **STL scale** to resize a download uniformly, including the clearances and any base. Width, depth and height measure the occupied solid in millimeters. Camera zoom does not affect the file. Shared links remember scale; choosing an example restores 100%. Confirm the result fits your printer in a slicer.
+
+Both styles report connected parts and floating parts and can add a flat base. Smooth calculates those counts directly from the curved solid. The M / W repair example selects Pixel to demonstrate grid repairs.
+
+### Pixel measurements and repairs
+
+For narrow runs, Print Check shows the smallest available scale that reaches the 0.4 mm reference, or explains when even 500% falls short. The hint uses the unrounded measurement. It never changes the selected scale or checks whether the enlarged model fits your printer.
+
+**Bed contact** is the area of the STL touching the build plane, including any added base. **Narrowest XY run** measures the shortest continuous horizontal or depth span along a row of cells after edge clearance. These measurements describe the exported geometry, not adhesion or wall thickness. Use the slicer’s layer preview to check supports and details, especially for runs below the 0.4 mm reference nozzle size.
+
+Even a single solid can have a downward tip that only joins the body higher up. Print Check flags each face-connected region in a horizontal grid slice above the bed with no overlap in the slice below. It uses the prepared model after print adjustments. This is not a simulation of slicer layers and does not detect every overhang.
 
 - [**M / W**, Classic Blocks](https://shadow.neekoras.com/?message1=M&font1=classic&font2=classic&repair=true): remove one redundant floating part to leave one solid part.
 - [**HELLO / WORLD**, Classic Blocks](https://shadow.neekoras.com/?message1=HELLO&message2=WORLD&font1=classic&font2=classic&base=true): join five grounded parts with a base below the letters.
@@ -25,11 +77,12 @@ prusa-slicer --export-gcode --nozzle-diameter 0.4 --layer-height 0.2 \
 ## Run locally
 
 ```sh
-node --test
-python3 -m http.server 4387 --bind 127.0.0.1 --directory site
+npm ci
+npm test
+npm run dev
 ```
 
-Open <http://localhost:4387>. The site has no runtime dependencies or build step. It uses WebGL for the preview and falls back to Canvas 2D.
+Open <http://127.0.0.1:4387>. Vite builds the React workbench and camera controls with shadcn/ui (Base Nova) and Tailwind CSS. The sculpture uses WebGL and falls back to Canvas 2D. For a production preview, stop the dev server, run `npm run build`, then `npm run preview`. Wrangler builds and serves `dist/`.
 
 [`site/model.mjs`](site/model.mjs) intersects two extrusions of letter masks at a common cap height. When messages have different letter counts, the shorter message is split across the matching slots. Word spaces remain empty in their own projection. The WebGL preview merges coplanar faces with the same color. The STL keeps face-connected cells joined and adds small clearances at edge- and corner-only contacts. The tests verify the voxel projections and check the exported triangle mesh.
 
@@ -47,7 +100,7 @@ npm run test:browser
 
 The browser tests exercise the quarter-turn reveal and its interruption, reduced-motion navigation, live silhouette comparison, independent font controls, repair and base tools, a shared-link round trip, byte-checked downloads, mobile tap, and Canvas 2D rendering.
 
-While the workbench server is running, use `npm run benchmark -- http://127.0.0.1:4387` to sample 64-character edits and Classic Blocks STL encoding in Chromium. To compare against the previous workbench (`e9a206a`), serve its `site/` directory on a second port and pass it as a second URL. The script reports input-handler time separately from time to the second animation-frame callback. The STL benchmark times encoding only and prints the output size and SHA-256 for comparison.
+With `npm run dev` running, use `npm run benchmark -- http://127.0.0.1:4387` to sample 64-character edits and Classic Blocks STL encoding in Chromium. The benchmark imports the unbundled model module. To compare against the previous workbench (`e9a206a`), serve its `site/` directory on a second port and pass it as a second URL. The script reports input-handler time separately from time to the second animation-frame callback. The STL benchmark times encoding only and prints the output size and SHA-256 for comparison.
 
 On the Grotesk Sans `DOUBLE / TAKE` model before print adjustments, merging coplanar faces reduces the WebGL preview from 3,414 voxel faces to 405 quads. Color edits update a WebGL uniform or the Canvas palette without rebuilding the geometry.
 

@@ -1,0 +1,3 @@
+{
+  "compilerOptions": { "baseUrl": ".", "paths": { "@/*": ["./site/*"] }, "jsx": "react-jsx" }
+}

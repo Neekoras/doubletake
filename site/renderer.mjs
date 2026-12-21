@@ -1,13 +1,14 @@
 import { previewSurface, surface } from './model.mjs';
+import { triangles } from './triangles.mjs';
 
 const faceOrder = [0, 1, 2, 0, 2, 3];
 // Light from above and toward -X / +Z. Faces keep their color as the solid turns.
-const tints = [0xb96c4d, 0x75432f, 0x96503a, 0x904835, 0xdd9a76, 0xa45138].map(rgb);
+const tints = [0x3257dc, 0x11216c, 0x2645b9, 0x182f94, 0x829fff, 0x496de5].map(rgb);
 const shades = [0.94, 0.58, 0.75, 0.72, 1.08, 0.83];
 const warningTints = [0xffbb63, 0xa66b36, 0xdb954f, 0xd08e4b, 0xffce88, 0xf3aa58].map(rgb);
 const defaultStyles = tints.map(tint => cssColor(tint));
 const warningStyles = warningTints.map(tint => cssColor(tint));
-const shadowInk = rgb(0x523423);
+const shadowInk = rgb(0x252c43);
 const shadowCorners = [[-1, -1], [-1, 1], [1, 1], [1, -1]];
 
 function rgb(hex) {
@@ -72,14 +73,15 @@ function webGLRenderer(gl) {
   let count = 0;
   return {
     setFaces(faces, shadow) {
-      count = faces.length * 6;
+      const order = faces[0]?.corners.length === 3 ? [0,1,2] : faceOrder;
+      count = faces.length * order.length;
       const vertices = new Float32Array((count + (shadow ? 6 : 0)) * 7);
       let offset = 0;
-      for (const { corners, tint, style, highlighted } of faces) {
-        for (const index of faceOrder) {
+      for (const { corners, tint, style, highlighted, light } of faces) {
+        for (const index of order) {
           vertices.set(corners[index], offset);
           vertices.set(tint, offset + 3);
-          vertices[offset + 6] = highlighted ? 0 : shades[style];
+          vertices[offset + 6] = highlighted ? 0 : light ?? shades[style];
           offset += 7;
         }
       }
@@ -117,6 +119,7 @@ function dot(a, b) {
 }
 
 function canvasRenderer(ctx) {
+  let color;
   let faces = [];
   let shadow;
   let cssColors = [];
@@ -155,7 +158,8 @@ function canvasRenderer(ctx) {
 
   return {
     setFaces(value, floor) { faces = value; shadow = floor; },
-    setColor(color) {
+    setColor(value) {
+      color = value;
       cssColors = color ? shades.map(shade => cssColor(color.map(channel => channel * shade))) : defaultStyles;
     },
     draw(width, height, right, up, depth, opacity, flat) {
@@ -173,7 +177,7 @@ function canvasRenderer(ctx) {
         ctx.restore();
       }
       const visible = faces.filter(face => dot(face.normal, depth) < -0.000001);
-      if (flat) {
+      if (flat && !visible[0]?.light) {
         drawFlat(visible, width, height, right, up, depth);
         return;
       }
@@ -185,8 +189,8 @@ function canvasRenderer(ctx) {
       // Batch adjacent fills without changing the painter's order. Slight
       // overlap along each angled face closes seams without a second stroke.
       let paint;
-      for (const { center, corners, style, highlighted } of visible) {
-        const tint = highlighted ? warningStyles[style] : cssColors[style];
+      for (const { center, corners, style, highlighted, light, tint: base } of visible) {
+        const tint = light ? cssColor(color ? color.map(n=>n*light) : base) : highlighted ? warningStyles[style] : cssColors[style];
         if (tint !== paint) {
           if (paint) ctx.fill();
           ctx.beginPath();
@@ -263,13 +267,20 @@ export function createRenderer(gpu, fallback) {
   function updateFaces() {
     size = model.edges.map(axis => axis.at(-1));
     const middle = size.map(axis => axis / 2);
-    const mesher = canvas === gpu ? previewSurface : surface;
+    const mesher = model.indices ? triangles : canvas === gpu ? previewSurface : surface;
     const faces = Array.from(mesher(model, highlights), ({ normal, corners, highlighted }) => {
       const axis = normal.findIndex(Boolean);
       const style = axis + (normal[axis] > 0 ? 3 : 0);
       const tint = (highlighted ? warningTints : tints)[style];
-      const centered = corners.map(point => point.map((value, axis) => value - middle[axis]));
-      return { normal, corners: centered, tint, style, highlighted, center: centered[0].map((value, axis) => (value + centered[2][axis]) / 2) };
+      const centered = corners.map(point => [point[0] - middle[0], point[1] - middle[1], point[2] - middle[2]]);
+      if (model.indices) {
+        const light = .73 + .39 * (-.46*normal[0]+.73*normal[1]+.5*normal[2]);
+        const center = canvas === gpu ? undefined : normal.map((_,k)=>(centered[0][k]+centered[1][k]+centered[2][k])/3);
+        return {normal,corners:centered,center,light,tint:tints[0].map(n=>n*light)};
+      }
+      // Only the Canvas fallback depth-sorts faces by their center.
+      const center = canvas === gpu ? undefined : centered[0].map((value, axis) => (value + centered[2][axis]) / 2);
+      return { normal, corners: centered, tint, style, highlighted, center };
     });
     const [x, y, z] = size;
     const shadow = faces.length ? [y * .19, -y / 2, -y * .22, x * .68 + y * .14, z * .66 + y * .14] : null;

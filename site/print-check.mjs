@@ -1,24 +1,117 @@
+import { printRelief } from './model.mjs';
+
+// A hanging tip can join the rest of the sculpture higher up. Check each
+// horizontal patch independently, not every overhanging cell in the patch.
+function countStarts(occupied, row, layer) {
+  const pending = new Set();
+  for (const k of occupied) {
+    if (k % layer >= row && !occupied.has(k - row)) pending.add(k);
+  }
+  const steps = [-1, 1, -layer, layer];
+  const stack = [];
+  let starts = 0;
+  for (const first of pending) {
+    pending.delete(first);
+    stack.push(first);
+    let supported = false;
+    while (stack.length) {
+      const k = stack.pop();
+      for (const step of steps) {
+        const neighbor = k + step;
+        if (pending.delete(neighbor)) stack.push(neighbor);
+        else if (occupied.has(neighbor) && occupied.has(neighbor - row)) supported = true;
+      }
+    }
+    if (!supported) starts++;
+  }
+  return starts;
+}
+
+// Measure the prepared mesh, including any new platform. A relieved corner
+// touches the bed only when all four cells around it share the bottom face.
+export function measurePrint({ cubes, edges }) {
+  if (!cubes.length) return null;
+  const row = edges[0].length, layer = row * edges[1].length;
+  const key = ([x, y, z]) => x + row * y + layer * z;
+  const occupied = new Set(cubes.map(key));
+  const relief = printRelief * 2;
+  const span = (axis, start, end) => 2 * (edges[axis][end] - edges[axis][start]) - 2 * relief;
+  let contact = 0, narrowest = Infinity;
+  const low = [Infinity, Infinity, Infinity], high = [-1, -1, -1];
+  for (const cell of cubes) {
+    for (let axis = 0; axis < 3; axis++) {
+      low[axis] = Math.min(low[axis], cell[axis]);
+      high[axis] = Math.max(high[axis], cell[axis]);
+    }
+    const k = key(cell);
+    for (const axis of [0, 2]) {
+      const step = axis === 0 ? 1 : layer;
+      if (occupied.has(k - step)) continue;
+      let length = 1;
+      while (occupied.has(k + length * step)) length++;
+      narrowest = Math.min(narrowest, span(axis, cell[axis], cell[axis] + length));
+    }
+    const [x, y, z] = cell;
+    if (y !== 0) continue;
+    const w = span(0, x, x + 1), d = span(2, z, z + 1);
+    contact += w * d;
+    for (const dx of [-1, 1]) {
+      if (!occupied.has(k + dx)) continue;
+      contact += relief * d;
+      for (const dz of [-layer, layer]) {
+        if (occupied.has(k + dz) && occupied.has(k + dx + dz)) contact += relief ** 2;
+      }
+    }
+    if (occupied.has(k - layer)) contact += relief * w;
+    if (occupied.has(k + layer)) contact += relief * w;
+  }
+  const bounds = [0, 2, 1].map(axis => span(axis, low[axis], high[axis] + 1));
+  return { contact, narrowest, bounds, starts: countStarts(occupied, row, layer) };
+}
+
 function connectedParts({ cubes, edges }) {
   // The unused border between rows and layers keeps neighbor keys from wrapping.
   const row = edges[0].length;
   const layer = row * edges[1].length;
   const steps = [-1, 1, -row, row, -layer, layer];
   const keyFor = ([x, y, z]) => x + y * row + z * layer;
-  const remaining = new Map(cubes.map(cube => [keyFor(cube), cube]));
+  // Preserve the original cube objects (used for highlights and repairs),
+  // plus insertion and neighbor order (used to choose bridges). Store one-
+  // based indices only when a padded grid is both small and densely occupied.
+  const volume = layer * edges[2].length;
+  const dense = volume <= 1_000_000 && volume <= cubes.length * 16;
+  let slots = dense ? new Uint32Array(volume) : null;
+  for (let i = 0; slots && i < cubes.length; i++) {
+    const key = keyFor(cubes[i]);
+    // Fall back for off-grid inputs rather than silently dropping a cell.
+    if (!Number.isInteger(key) || key < 0 || key >= volume) slots = null;
+    else slots[key] = i + 1;
+  }
+  const remaining = slots ? null : new Map(cubes.map(cube => [keyFor(cube), cube]));
+  function take(key) {
+    if (slots) {
+      const index = slots[key];
+      if (!index) return;
+      slots[key] = 0;
+      return cubes[index - 1];
+    }
+    const cube = remaining.get(key);
+    if (cube) remaining.delete(key);
+    return cube;
+  }
   const parts = [];
-  for (const [key, start] of remaining) {
-    remaining.delete(key);
+  // Map iteration skips cells already consumed by the previous search.
+  for (const candidate of slots ? cubes : remaining.values()) {
+    const start = take(keyFor(candidate));
+    if (!start) continue;
     const cells = [start];
     let grounded = false;
     for (const cube of cells) {
       grounded ||= cube[1] === 0;
       const key = keyFor(cube);
       for (const step of steps) {
-        const neighbor = remaining.get(key + step);
-        if (neighbor) {
-          remaining.delete(key + step);
-          cells.push(neighbor);
-        }
+        const neighbor = take(key + step);
+        if (neighbor) cells.push(neighbor);
       }
     }
     parts.push({ cells, grounded });

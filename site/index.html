@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="Make one sculpture that reads two different messages at a quarter turn.">
-    <meta name="theme-color" content="#f6f2e9">
+    <meta name="theme-color" content="#fafafb">
     <title>Doubletake | Two-sided sculptures</title>
     <link rel="icon" href="./favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="./style.css">
@@ -13,42 +13,41 @@
   <body>
     <a class="skip" href="#messages-heading">Skip to the workbench</a>
     <header class="masthead">
-      <h1 class="brand"><span class="mark" aria-hidden="true"></span>Doubletake</h1>
-      <span class="edition">Letter sculpture studio</span>
+      <h1 class="brand"><svg width="33" height="33" viewBox="0 0 36 36" aria-hidden="true" fill="currentColor">
+        <path fill-rule="evenodd" d="M2 4h10a14 14 0 0 1 0 28H2zm6 6v16h4a8 8 0 1 0 0-16z"/>
+        <path d="M19 4a14 14 0 0 1 0 28q4-2 6-6a10 10 0 0 0 0-16q-2-4-6-6Z"/>
+      </svg>Doubletake</h1>
+      <span class="edition">Orthographic studies</span>
+      <button type="button" id="edit" aria-controls="work">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m4 16 13-13 4 4-13 13-5 1zM14 6l4 4"/></svg>
+        <span>Edit sculpture</span>
+      </button>
     </header>
     <main id="work" tabindex="-1">
       <section class="exhibit" aria-label="Sculpture viewer">
-        <header class="gallery-heading">
-          <p class="eyebrow">The sculpture</p>
-          <h2>One shape, two views</h2>
-        </header>
+        <h2 class="gallery-heading">Two views, one solid.</h2>
         <div class="stage" id="stage" tabindex="0" role="group" aria-label="Sculpture preview" aria-describedby="orbit-help">
           <canvas id="sculpture" role="img" aria-label="Sculpture at an angle"></canvas>
           <canvas id="fallback" role="img" aria-label="Sculpture at an angle" hidden></canvas>
           <div class="stage-meta">
             <span id="view-label" aria-hidden="true">Angled view</span><span id="angle" aria-hidden="true">32°</span>
           </div>
-          <p id="orbit-help">Drag to turn.<span class="pinch-hint"> Pinch to zoom.</span> <span class="sr-only">With the preview focused, use the arrow keys to orbit or the mouse wheel to zoom.</span></p>
+          <p id="orbit-help"><span aria-hidden="true">↔ </span>Drag to turn<span class="pinch-hint"> · Pinch to zoom</span><span class="sr-only">. With the preview focused, use the arrow keys to orbit or the mouse wheel to zoom.</span></p>
           <p id="empty" hidden>Enter both messages to see your sculpture.</p>
         </div>
-        <div class="camera-toolbar">
-          <button id="reveal" type="button">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-              <path d="M4 18a13 13 0 0 1 13-13h2m-4-3 4 3-4 3M8 18h11V9"/>
-            </svg>
-            <span id="reveal-label">Reveal both views</span>
-          </button>
-          <div class="view-picks" role="group" aria-label="Sculpture views">
-            <button class="front" type="button" data-angle="0" aria-pressed="false">Front <strong>H</strong></button>
-            <button class="side" type="button" data-angle="90" aria-pressed="false">Side <strong>W</strong></button>
-          </div>
+        <div class="view-picks" role="group" aria-label="Sculpture views">
+          <button type="button" data-angle="0" aria-pressed="false"><canvas aria-hidden="true"></canvas>Show front <strong class="sr-only">YES</strong></button>
+          <button type="button" data-angle="90" aria-pressed="false"><canvas aria-hidden="true"></canvas>Show side <strong class="sr-only">NO</strong></button>
         </div>
+        <button id="reveal" type="button">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <path d="M4 13a8 8 0 1 1 3 5.6M4 5v8h8"/>
+          </svg>
+          <span id="reveal-label">Reveal both views</span>
+        </button>
         <p id="reveal-status" class="sr-only" role="status"></p>
-        <div class="transport">
-          <label for="rotation">Rotation</label>
-          <input id="rotation" type="range" min="0" max="359" value="32" aria-valuetext="32 degrees, angled view">
-          <label class="cycle"><input type="checkbox" id="cycle" role="switch"><span class="switch-track" aria-hidden="true"></span>Auto-turn</label>
-        </div>
+        <div class="pairs" role="group" aria-label="Try a pair"></div>
+        <div class="transport" id="transport"></div>
         <div class="camera-tools">
           <button type="button" id="projection-toggle" aria-expanded="false" aria-controls="projection-panel">Compare silhouettes</button>
           <div class="zoom" role="group" aria-label="Zoom">
@@ -73,76 +72,8 @@
         </section>
       </section>
       <section class="editor" aria-labelledby="messages-heading">
-        <p class="eyebrow">The workbench</p>
         <h2 id="messages-heading" tabindex="-1">Messages</h2>
-        <p class="editor-intro">Write one message for each view.</p>
-        <div class="messages">
-          <div class="message-fields">
-            <div class="message front">
-              <label for="message1"><span class="view-dot" aria-hidden="true"></span>Front message</label>
-              <input type="text" id="message1" name="message1" maxlength="64" value="H" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="text-help">
-              <label class="font-field" for="font1">Front font</label>
-              <select id="font1" name="font1"></select>
-            </div>
-            <div class="message side">
-              <label for="message2"><span class="view-dot" aria-hidden="true"></span>Side message</label>
-              <input type="text" id="message2" name="message2" maxlength="64" value="W" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="text-help">
-              <label class="font-field" for="font2">Side font</label>
-              <select id="font2" name="font2"></select>
-            </div>
-          </div>
-          <p id="text-help">Letters A to Z and spaces, up to 64 characters each.</p>
-          <label class="link-fonts"><input type="checkbox" id="link-fonts"> Use the same font on both sides</label>
-          <div class="examples" aria-label="Example message pairs">
-            <span>Try</span>
-            <button type="button" data-pair="H/W" aria-label="H / W example">H / W</button>
-            <button type="button" data-pair="M/W" data-inspect data-preview-angle="15" data-font="classic" aria-label="M / W print repair example">M / W</button>
-            <button type="button" data-pair="HELLO/WORLD" data-inspect>Hello / World</button>
-            <button type="button" data-pair="DOUBLE/TAKE" data-inspect>Double / Take</button>
-            <button type="button" data-pair="GOOD MORNING/GOOD NIGHT">Good Morning / Good Night</button>
-          </div>
-        </div>
-        <details class="finish-settings">
-          <summary>Finish options</summary>
-          <div class="finish">
-            <div class="spacing">
-              <label for="spacing">Letter spacing</label>
-              <output for="spacing" id="spacing-value" aria-live="off">0</output>
-              <input type="range" id="spacing" min="0" max="20" step="0.01" value="0">
-            </div>
-            <div class="color">
-              <label for="color">Color</label>
-              <input type="color" id="color" value="#ad6045">
-              <button type="button" id="reset-color" aria-label="Restore the default clay color" disabled>Default clay</button>
-            </div>
-          </div>
-        </details>
-        <details class="print-check" id="print-check">
-          <summary>Print Check <span id="print-summary"></span></summary>
-          <div class="print-content">
-            <p id="print-empty" hidden>Enter both messages to check the print.</p>
-            <div id="print-results" hidden>
-              <dl class="print-stats">
-                <div><dt>Solid parts</dt><dd id="print-parts">0</dd></div>
-                <div><dt>Floating parts</dt><dd id="print-floating">0</dd></div>
-              </dl>
-              <p id="print-note" role="status"></p>
-              <label><input type="checkbox" id="repair"> Remove redundant floating parts</label>
-              <label><input type="checkbox" id="bridge"> Connect parts within the silhouettes</label>
-              <label><input type="checkbox" id="base"> Add a base to join grounded parts</label>
-              <p>Check overhangs and supports in your slicer.</p>
-            </div>
-          </div>
-        </details>
-        <div class="actions">
-          <button type="button" id="share">Copy link</button>
-          <button type="button" id="export">Download STL</button>
-        </div>
-        <p id="status" role="status"></p>
-        <div id="share-fallback" hidden>
-          <label for="share-url">Copy this link</label>
-          <input type="url" id="share-url" readonly>
-        </div>
+        <div id="workbench"></div>
       </section>
       <aside class="notes" aria-label="About the sculpture">
         <details>

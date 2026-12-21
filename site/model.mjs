@@ -1,6 +1,7 @@
 import { fontGrid } from './alphabet.mjs';
+import { smoothSTL } from './triangles.mjs';
 
-const printRelief = 0.04;
+export const printRelief = 0.04;
 
 function layout(message, spacing, font, height) {
   const { masks, height: fontHeight } = font;
@@ -72,6 +73,17 @@ export function createModel(message1, message2, spacing = 0, { font1 = 'classic'
   return { cubes, edges };
 }
 
+export function textRows(message, spacing, font, height) {
+  const { letters, edges } = layout(message, spacing, fontGrid(font), height);
+  const rows = Array.from({ length: height }, () => []);
+  for (const { rows: glyph, start } of letters) {
+    glyph.forEach((line, y) => {
+      for (let x = 0; x < line.length; x++) if (line[x] === '#') rows[y].push(start + x);
+    });
+  }
+  return { rows, edges };
+}
+
 // Corner order is counterclockwise when seen from outside the solid.
 const sides = [
   [[-1, 0, 0], [[0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]]],
@@ -85,6 +97,14 @@ const sides = [
 function occupancy(cubes, edges) {
   const [width, height, depth] = edges.map(axis => axis.length - 1);
   const key = (x, y, z) => (z * height + y) * width + x;
+  // Direct lookup is cheap for filled silhouettes. Keep sparse or very wide
+  // grids proportional to their occupied cells, not their bounding box.
+  const volume = width * height * depth;
+  if (volume <= 1_000_000 && volume <= cubes.length * 16) {
+    const occupied = new Uint8Array(volume);
+    for (const [x, y, z] of cubes) occupied[key(x, y, z)] = 1;
+    return (x, y, z) => x >= 0 && x < width && y >= 0 && y < height && z >= 0 && z < depth && occupied[key(x, y, z)] === 1;
+  }
   const cells = new Set(cubes.map(([x, y, z]) => key(x, y, z)));
   return (x, y, z) => x >= 0 && x < width && y >= 0 && y < height && z >= 0 && z < depth && cells.has(key(x, y, z));
 }
@@ -201,12 +221,18 @@ function walkPrintFaces(model, visit) {
   }
 }
 
-export function exportSTL(model) {
+export function exportSTL(model, factor = 1) {
+  if (!Number.isFinite(factor) || factor <= 0) throw new RangeError('Invalid print scale');
+  if (model.indices) return smoothSTL(model,factor);
   const center = model.edges.map(axis => axis.at(-1) / 2);
   const axes = model.edges.map((axis, axisIndex) => axis.flatMap((point, index) => {
     const values = index === axis.length - 1 ? [point] : [point, point + printRelief, axis[index + 1] - printRelief];
     return values.map(value => axisIndex === 1 ? 2 * (value - printRelief) : 2 * (value - center[axisIndex]));
   }));
+  // Uniformly scale the finished geometry, including relief and bed offset.
+  if (factor !== 1) for (const axis of axes) {
+    for (let i = 0; i < axis.length; i++) axis[i] *= factor;
+  }
   const [xValues, yValues, zValues] = axes;
   const faceOrder = [0, 1, 2, 0, 2, 3];
   const blockBytes = 100 * 1024;
