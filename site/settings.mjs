@@ -2,6 +2,7 @@ import { fonts } from './alphabet.mjs';
 
 export const messageLimit = 64;
 export const spacingLimit = 20;
+export const printScales = [50, 75, 100, 125, 150, 200, 250, 300, 400, 500];
 
 export function cleanMessage(value) {
   return value.replace(/[^a-zA-Z ]/g, '').toUpperCase().slice(0, messageLimit);
@@ -13,6 +14,7 @@ export function readSettings(search) {
   const spacing = Number(params.get('spacing'));
   const font = name => Object.hasOwn(fonts, params.get(name)) ? params.get(name) : 'classic';
   return {
+    smooth: params.get('smooth') === 'true',
     message1: cleanMessage(params.get('message1') ?? 'H').trim(),
     message2: cleanMessage(params.get('message2') ?? 'W').trim(),
     color: /^#[\da-f]{6}$/i.test(color) ? color.toLowerCase() : null,
@@ -21,6 +23,7 @@ export function readSettings(search) {
     repair: params.get('repair') === 'true',
     base: params.get('base') === 'true',
     bridge: params.get('bridge') === 'true',
+    printScale: printScales.find(percent => String(percent) === params.get('printScale')) ?? 100,
     font1: font('font1'),
     font2: font('font2'),
   };

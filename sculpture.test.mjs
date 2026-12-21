@@ -76,7 +76,8 @@ test('settings round-trip through URLs, including blanks and false flags', () =>
   assert.equal(cleanMessage('a'.repeat(100)).length, 64);
   const settings = readSettings('?message1=good+day&message2=&color=%2333AA22&spacing=3.125&isCycling=true');
   assert.deepEqual(settings, { message1: 'GOOD DAY', message2: '', color: '#33aa22', spacing: 3.13,
-    isCycling: true, repair: false, base: false, bridge: false, font1: 'classic', font2: 'classic' });
+    smooth: false, isCycling: true, repair: false, base: false, bridge: false, printScale: 100, font1: 'classic', font2: 'classic' });
+  assert.equal(readSettings(settingsURL('https://example.org/', {...settings,smooth:true}).search).smooth,true);
   const url = settingsURL('https://example.org/studio?keep=1#preview', settings);
   assert.deepEqual(readSettings(url.search), settings);
   assert.equal(url.searchParams.get('keep'), '1');
@@ -86,7 +87,10 @@ test('settings round-trip through URLs, including blanks and false flags', () =>
   assert.equal(readSettings('?spacing=-1').spacing, 0);
   assert.equal(settingsURL(url, readSettings('')).search, '?keep=1&font1=classic&font2=classic');
   assert.equal(readSettings('?font1=__proto__').font1, 'classic');
-  const withPrintOptions = { ...settings, repair: true, base: true, bridge: true, font1: 'grotesk', font2: 'editorial' };
+  for (const invalid of ['', '0', '-50', 'NaN', '750', '250px', 'Infinity']) {
+    assert.equal(readSettings(`?printScale=${invalid}`).printScale, 100);
+  }
+  const withPrintOptions = { ...settings, repair: true, base: true, bridge: true, printScale: 250, font1: 'grotesk', font2: 'editorial' };
   assert.deepEqual(readSettings(settingsURL(url, withPrintOptions).search), withPrintOptions);
 });
 
