@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 test('a window switch rolls back provisional ink, and a chord ends at primary release', async ({page}) => {
   await page.goto('/'); await page.locator('#edit').click();
   const button = name => page.getByRole('button',{name,exact:true});
-  await button('Front draw').click(); await button('Line').click();
+  await button('Front artwork').click(); await button('Line').click();
   const canvas=page.locator('canvas[data-tool]');
   await canvas.scrollIntoViewIfNeeded();
   const box=await canvas.boundingBox();

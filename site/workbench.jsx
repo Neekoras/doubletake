@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Copy, Download, RotateCcw, Pencil, ImagePlus, Type } from 'lucide-react';
+import { Copy, Download, RotateCcw } from 'lucide-react';
 import { Pad, Proof } from './pad.jsx';
 import { examples } from './examples.mjs';
 import { Alignment } from './align.jsx';
@@ -30,15 +30,14 @@ function Transport({ degrees, label, cycling, rotate, setCycling }) {
 
 function Reading({ index, name, settings, revision, update, art, setArt, drafts, exampleName }) {
   const active = art[index - 1];
-  const [kind, open] = useState(null);
+  const [editing, setEditing] = useState(false);
   const cache = drafts[index-1];
   useEffect(() => {
-    if (active) cache[active.kind] = active;
+    if (active) cache.artwork = active;
   }, [active,cache]);
-  const initial = active?.kind === kind ? active : cache[kind];
+  const initial = active ?? cache.artwork;
   function apply(item) {
-    cache[item.kind] = item;
-    open(null);
+    setEditing(false);
     setArt(index - 1, item);
   }
   const message = `message${index}`;
@@ -55,12 +54,18 @@ function Reading({ index, name, settings, revision, update, art, setArt, drafts,
     update(message, text.trim());
   }
   return <FieldGroup className="min-w-0 gap-3">
-    {active ? <>
-      <FieldLabel>{name} {active.kind === 'draw' ? 'drawing' : 'image'}</FieldLabel>
-      <Button variant="outline" className="h-24" aria-label={`Edit ${name} silhouette`} onClick={() => open(active.kind)}><Proof mask={active.mask} aspect={active.aspect} />Edit</Button>
-    </> : <>
+    <div className="mt-3 grid gap-2">
+      <span className="text-sm font-medium">{name}</span>
+      <div className="art-actions" role="group" aria-label={`${name} input`}>
+        <Button variant={active ? 'outline' : 'default'} aria-pressed={!active} aria-label={`${name} text`} onClick={() => active && setArt(index - 1, null)}>Text</Button>
+        <Button variant={active ? 'default' : 'outline'} aria-pressed={!!active} aria-label={`${name} artwork`} onClick={() => setEditing(true)}>Artwork</Button>
+      </div>
+    </div>
+    {active ?
+      <Button variant="outline" className="h-24" aria-label={`Edit ${name} silhouette`} onClick={() => setEditing(true)}><Proof mask={active.mask} aspect={active.aspect} />Edit</Button>
+    : <>
     <Field>
-      <FieldLabel htmlFor={message}>{name} message</FieldLabel>
+      <FieldLabel className="sr-only" htmlFor={message}>{name} message</FieldLabel>
       <Input key={revision} type="text" id={message} defaultValue={settings[message]} maxLength={messageLimit}
         autoComplete="off" autoCapitalize="characters" spellCheck={false} aria-describedby="text-help"
         onInput={edit} onCompositionEnd={edit} />
@@ -75,12 +80,7 @@ function Reading({ index, name, settings, revision, update, art, setArt, drafts,
       </Select>
     </Field>
     </>}
-    <div className="art-actions">
-      {active && <Button variant="outline" aria-label={`${name} text`} onClick={() => setArt(index - 1, null)}><Type />Text</Button>}
-      {active?.kind !== 'draw' && <Button variant="outline" aria-label={`${name} draw`} onClick={() => open('draw')}><Pencil />Draw</Button>}
-      {active?.kind !== 'image' && <Button variant="outline" aria-label={`${name} image`} onClick={() => open('image')}><ImagePlus />Image</Button>}
-    </div>
-    {kind && <Pad {...{ kind, name, initial, apply }} draftKey={exampleName ? `${exampleName}:${name}` : name} close={() => open(null)} />}
+    {editing && <Pad {...{ name, initial, apply }} draftKey={exampleName ? `${exampleName}:${name}` : name} close={() => setEditing(false)} />}
   </FieldGroup>;
 }
 

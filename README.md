@@ -18,11 +18,13 @@ The gallery opens on **YES / NO** in Grotesk Sans. Select either circular silhou
 
 Hold **Alt** (Option on Mac) and scroll vertically over the canvas to zoom at the pointer. While zoomed in, drag with the middle mouse button to pan without switching tools. Ordinary scrolling and browser zoom keep their usual behavior. Use Fit canvas to reset.
 
-**Download ink PNG** beside the editor title saves the last completed edit on a transparent 768 × 768 canvas. It excludes the original photo, unfinished gestures and fitted-only fixes. Reopening a shared link starts from the fitted shape. Importing a PNG through Image applies the current detail threshold to its transparency.
+**Download ink PNG** beside the editor title saves the last completed edit on a transparent 768 × 768 canvas. It excludes the original photo, unfinished gestures and fitted-only fixes. Reopening a shared link starts from the fitted shape. Importing a PNG through Artwork applies the current detail threshold to its transparency.
 
 Even a small eraser mark in an otherwise solid cobalt PNG is enough to use its transparency instead of automatic cutout. Completely opaque images still go through automatic cutout.
 
-In **Edit sculpture**, choose Draw or Image on either side. Brush (B), Eraser (E), Line (L), Fill (F), Pan (H) and Crop (C) work in either editor. Mirror (M) reflects brush, eraser and line strokes. Use the brackets to adjust size. Undo and redo apply to whole gestures. A second finger pans and zooms instead of leaving a mark. An unfinished drawing can be resumed in the same browser tab when session storage is available. Use Front or Use Side commits the shape.
+In **Edit sculpture**, choose **Text** or **Artwork** independently for Front and Side. In Artwork, draw immediately or choose an image and draw over it. Importing replaces the canvas. **Start blank** switches from a photo to a fresh sketch. Undo restores the previous canvas in either case. **Use front** or **Use side** applies the shape.
+
+Brush (B), Eraser (E), Line (L), Fill (F), Pan (H) and Crop (C) work on both sketches and photos. Mirror (M) reflects brush, eraser and line strokes. Use the brackets to adjust size. Undo and redo apply to whole gestures. A second finger pans and zooms instead of leaving a mark. An unfinished drawing can be resumed in the same browser tab when session storage is available.
 
 Choose a **Round**, **Chisel** or **Diamond** tip beside Size. Drag Size to preview the tip at the current zoom. With Line selected, hold Shift to snap to 45° steps. With Brush selected, Shift-drag draws a straight line at any angle using the same tip. The eraser stays round.
 
@@ -36,7 +38,7 @@ On supported pens, flip to the eraser end to remove ink without switching tools.
 
 Turn on **Original** to see the photo through the ink while you trace or erase. It follows zoom, pan and replacement history. The fitted proof and exported sculpture use only the ink.
 
-In the Image editor, choose, paste or drop a local image. Only the first file is used. Web links alone are not imported. Choose Cancel during import to keep editing the current silhouette without waiting for the cutout.
+In Artwork, choose, paste or drop a local image. Only the first file is used. Web links alone are not imported. Choose Cancel during import to keep editing the current silhouette without waiting for the cutout.
 
 PNG, JPEG and WebP files up to 25 MB are processed locally. Transparent art uses its alpha; opaque photos use a local saliency model. Contrast mode is useful for dark logos on light backgrounds. Invert, adjust Detail or paint over missed edges. Adjustments retain your crop and brush marks. Automatic cutouts can miss fine features and ambiguous subjects. Share links contain the fitted binary artwork and proportions, not photo files, brush history or source pixels.
 

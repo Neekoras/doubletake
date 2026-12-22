@@ -3,7 +3,7 @@ import {test,expect} from '@playwright/test';
 test('Shift in Line snaps at 45 degree steps while Shift-brush keeps the original angle',async ({page})=>{
   await page.goto('/');
   const action=name=>page.getByRole('button',{name,exact:true});
-  await page.locator('#edit').click();await action('Front draw').click();
+  await page.locator('#edit').click();await action('Front artwork').click();
   const ink=page.locator('canvas[data-tool]');await ink.scrollIntoViewIfNeeded();
   const samples=points=>ink.evaluate((c,points)=>points.map(([x,y])=>c.getContext('2d').getImageData(x*768,y*768,1,1).data[3]),points);
   const start=async(x,y)=>{

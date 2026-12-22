@@ -88,8 +88,8 @@ body { margin: 0 auto; max-width: 1440px; padding: 0 var(--gutter) 24px; }
   .ink-row { gap: 4px; }
 }
 .ink-proof { width: 44px; height: 38px; color: var(--accent); }
-.art-actions { display: flex; gap: 4px; margin-top: auto; }
-.art-actions button { flex: 1; padding-inline: 3px; gap: 4px; font-size: .8125rem; }
+.art-actions { display: grid; grid-template-columns: 2fr 3fr; gap: 4px; }
+.art-actions button { padding-inline: 2px; font-size: .8125rem; }
 .art-warning { color: var(--floating); font-size: .9rem; }
 .align-dialog { max-height: 96dvh; overflow-y: auto; background: var(--paper); padding: 18px; gap: 12px; font-size: .875rem; }
 .align-dialog [data-slot=dialog-title] { font: 500 1.75rem/1.2 var(--serif); }
@@ -124,7 +124,7 @@ body { margin: 0 auto; max-width: 1440px; padding: 0 var(--gutter) 24px; }
   .ink-tools [data-slot=toggle-group] { grid-column: span 2; width: 100%; }
   .ink-tools [data-slot=toggle-group-item] { flex: 1; }
   .ink-tools [data-slot=toggle] { justify-self: start; }
-  .ink-paper { width: min(100%, max(235px, 100dvh - 340px)); }
+  .ink-paper { width: min(100%, max(235px, 100dvh - 375px)); }
   .ink-dialog[data-photo=true] .ink-paper { max-width: max(235px, 100dvh - 458px); }
 }
 [data-slot=toggle-group-item][aria-pressed=true] { color: var(--accent); background: var(--control-hover); }

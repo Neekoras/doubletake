@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 test('closing the tip picker restores drawing shortcuts', async ({page}) => {
   await page.goto('/');
   await page.locator('#edit').click();
-  await page.getByRole('button',{name:'Front draw'}).click();
+  await page.getByRole('button',{name:'Front artwork'}).click();
   await page.getByRole('combobox',{name:/Brush tip/}).click();
   await page.getByRole('option',{name:'Chisel'}).click();
   const canvas = page.locator('.ink-paper canvas');
@@ -18,7 +18,7 @@ test('brush tips give distinct mirrored proofs and a zoom-aware size preview', a
   if (info.project.name === 'mobile') await page.setViewportSize({width:320,height:568});
   await page.goto('/');await page.locator('#edit').click();
   const button = name => page.getByRole('button',{name,exact:true});
-  await button('Front draw').click();
+  await button('Front artwork').click();
   await button('Mirror strokes').click();
   const paper = page.locator('.ink-paper canvas');
   const masks = new Set();

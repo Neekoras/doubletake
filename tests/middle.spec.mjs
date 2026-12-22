@@ -4,7 +4,7 @@ test('middle drag pans zoomed paper without drawing or switching away from Line'
   await page.goto('/');
   await page.locator('#edit').click();
   const button = name => page.getByRole('button', { name, exact: true });
-  await button('Front draw').click();
+  await button('Front artwork').click();
   await button('Line').click();
   const ink = page.locator('canvas[data-tool]');
   await ink.scrollIntoViewIfNeeded();
@@ -37,7 +37,7 @@ test('middle drag pans zoomed paper without drawing or switching away from Line'
 test('middle release during a chord stops panning and a new pen or touch takes over', async ({ page }) => {
   await page.goto('/'); await page.locator('#edit').click();
   const button = name => page.getByRole('button', { name, exact: true });
-  await button('Front draw').click(); await button('Zoom in').click();
+  await button('Front artwork').click(); await button('Zoom in').click();
   const ink = page.locator('canvas[data-tool]');
   for (const input of ['chord', 'pen', 'touch']) {
     const result = await ink.evaluate((canvas, input) => {

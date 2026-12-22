@@ -20,7 +20,7 @@ test('links omit hidden words, while switching back restores the local draft', a
   expect(link.searchParams.get('keep')).toBe('ok');
   expect(link.searchParams.get('printScale')).toBe('150');
   expect(link.hash).toBe(legacy.hash);
-  await button('Side draw').click();await button('Fill').click();
+  await button('Side artwork').click();await button('Fill').click();
   await page.locator('canvas[data-tool]').click();await button('Use side').click();
   const both = await copy();
   expect(both.href).toBe(page.url());

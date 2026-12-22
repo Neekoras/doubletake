@@ -5,7 +5,7 @@ test('fine line beside a heavy stroke survives undo, share and reopening', async
   await page.goto('/');
   const button = name => page.getByRole('button', { name, exact: true });
   await page.locator('#edit').click();
-  await button('Front draw').click();
+  await button('Front artwork').click();
   await button('Line').click();
   const canvas = page.locator('canvas[data-tool]');
   const proof = page.locator('.ink-bottom .ink-proof path');

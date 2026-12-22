@@ -158,7 +158,7 @@ test('try a mixed pair, reopen its proof and return to a local sketch',async({pa
   await expect(page).toHaveURL(/message1=WANDER/);
   const original = page.url();
   const button = name=>page.getByRole('button',{name});
-  await button('Side draw').click();
+  await button('Side artwork').click();
   await page.locator('.ink-paper canvas').click();
   await page.keyboard.press('Escape');
   await button(/Key to the City/).click();
@@ -191,7 +191,7 @@ test('try a mixed pair, reopen its proof and return to a local sketch',async({pa
   await button('Return to my work').click();
   await expect(page).toHaveURL(original);
   await expect(page.locator('#message1')).toHaveValue('WANDER');
-  await button('Side draw').click();
+  await button('Side artwork').click();
   await button('Resume sketch').click();
   await expect(button('Use side')).toBeEnabled();
 });
