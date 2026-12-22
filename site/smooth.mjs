@@ -1,5 +1,8 @@
 import outlines from './outlines.json' with { type: 'json' };
 import { glyphs } from './alphabet.mjs';
+import { anchors } from './anchors.mjs';
+import { closedForPrint } from './closure.mjs';
+import { printScales } from './settings.mjs';
 
 // Union horizontal spans before filtering, so counters remain independent loops.
 function trace(mask, width, section, passes) {
@@ -89,13 +92,33 @@ export function smoothSolid({ CrossSection, Manifold }, settings, art) {
     const {min,max}=solid.boundingBox();
     solid=keep(solid.translate(min.map(n=>-n)));
     if (solid.status()!=='NoError' || solid.numTri()>160000) throw Error('Invalid or oversized mesh');
-    const parts=solid.decompose();
-    resources.push(...parts);
-    const floating=parts.filter(part=>part.boundingBox().min[1]>.00001).length;
-    const mesh=solid.getMesh();
+    const {solid:prepared, ...inspection}=anchors(Manifold,solid,settings,art,keep);
+    solid=prepared;
+    if (solid.numTri()>160000) throw Error('Oversized repair');
     const edges=max.map((n,i)=>[0,n-min[i]]);
+    let mesh=solid.getMesh();
+    const closed = candidate=>closedForPrint(candidate,edges[0][1],edges[2][1]);
+    if (!inspection.recipe && !closed(mesh)) {
+      // Float32 rounding can collapse a tiny facet even when the native
+      // solid is valid. Only simplify affected meshes, never a pinned post.
+      const reset=keep(solid.asOriginal());
+      let fixed=false;
+      for (const tolerance of [1e-7,1e-6,1e-5]) {
+        const next=keep(reset.setTolerance(tolerance));
+        if (next.status()!=='NoError' || Math.abs(next.volume()-solid.volume())>solid.volume()*1e-5) continue;
+        const shells=next.decompose().map(keep);
+        if (shells.length!==inspection.parts || shells.filter(p=>p.boundingBox().min[1]>.00001).length!==inspection.floating) continue;
+        const candidate=next.getMesh();
+        if (!closed(candidate)) continue;
+        solid=next;
+        mesh=candidate;
+        fixed=true;
+        break;
+      }
+      if (!fixed) inspection.invalidScales=printScales.filter(scale=>!closedForPrint(mesh,edges[0][1],edges[2][1],scale));
+    }
     const projections=[keep(solid.project()).toPolygons(),keep(keep(solid.rotate([0,90,0])).project()).toPolygons()];
-    return {positions:mesh.vertProperties,indices:mesh.triVerts,edges,projections,parts:parts.length,floating};
+    return {positions:mesh.vertProperties,indices:mesh.triVerts,edges,projections,...inspection};
   } finally {
     for (const value of resources.reverse()) value.delete();
   }

@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 
 test('STL scale survives a share, changes the actual download and resets with examples', async ({page},info) => {
   if(info.project.name==='mobile') await page.setViewportSize({width:320,height:568});
-  await page.goto('/?message1=H&message2=W&keep=1');
+  await page.goto('/?message1=HELLO&message2=WORLD&keep=1');
   await page.locator('#edit').click();
   await page.locator('#print-check summary').click();
   const scale=page.locator('#print-scale');
@@ -31,7 +31,7 @@ test('STL scale survives a share, changes the actual download and resets with ex
     delta=Math.max(delta,Math.abs(native.readFloatLE(p+i)*2.5-enlarged.readFloatLE(p+i)));
   }
   expect(delta).toBeLessThan(1e-5);
-  await page.getByRole('button',{name:'H / W example',exact:true}).click();
+  await page.getByRole('button',{name:'Hello / World',exact:true}).click();
   await expect(page).not.toHaveURL(/printScale/);
   expect((await download()).equals(native)).toBe(true);
 });

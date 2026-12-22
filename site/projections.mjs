@@ -11,14 +11,14 @@ function pixelEdges(edges, origin, scale) {
   });
 }
 
-export function drawProjections(model, [frontCanvas, sideCanvas]) {
-  const ratio = Math.min(2, window.devicePixelRatio || 1);
+export function drawProjections(model, [frontCanvas, sideCanvas], inks) {
+  const ratio = inks ? 1 : Math.min(2, window.devicePixelRatio || 1);
   const margin = Math.round(inset * ratio);
   const views = [
     { canvas: frontCanvas, axis: 0, color: '--front' },
     { canvas: sideCanvas, axis: 2, color: '--side' },
   ].flatMap(view => {
-    const { width, height } = view.canvas.getBoundingClientRect();
+    const { width, height } = inks ? view.canvas : view.canvas.getBoundingClientRect();
     if (!width || !height) return [];
     return [{ ...view, width: Math.max(1, Math.round(width * ratio)), height: Math.max(1, Math.round(height * ratio)) }];
   });
@@ -37,13 +37,13 @@ export function drawProjections(model, [frontCanvas, sideCanvas]) {
     if (!model.indices && !model.cubes.length) continue;
 
     const horizontal = model.edges[axis];
+    context.fillStyle = inks?.[axis/2] ?? getComputedStyle(canvas).getPropertyValue(color).trim();
     const physicalWidth = horizontal.at(-1) - horizontal[0];
     const scale = Math.min(Math.max(1, width - 2 * margin) / physicalWidth, capHeight / physicalHeight);
     if (model.projections) {
       context.save();
       context.translate((width-physicalWidth*scale)/2,(height+physicalHeight*scale)/2);
       context.scale(scale,-scale);
-      context.fillStyle = getComputedStyle(canvas).getPropertyValue(color).trim();
       context.beginPath();
       for (const loop of model.projections[axis/2]) {
         context.moveTo(...loop[0]);
@@ -61,7 +61,6 @@ export function drawProjections(model, [frontCanvas, sideCanvas]) {
     const occupied = new Uint8Array(columns * (vertical.length - 1));
     for (const cube of model.cubes) occupied[cube[1] * columns + cube[axis]] = 1;
 
-    context.fillStyle = getComputedStyle(canvas).getPropertyValue(color).trim();
     context.beginPath();
     for (let index = 0; index < occupied.length; index++) {
       if (!occupied[index]) continue;

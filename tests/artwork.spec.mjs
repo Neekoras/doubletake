@@ -42,7 +42,7 @@ test('partial or over-budget art never exports an earlier solid', async ({ page,
     await page.locator('#edit').click();
     await expect(page.locator('.art-warning')).toHaveText(reason);
     await expect(page.locator('#export')).toBeDisabled();
-    await page.getByRole('button', { name: 'H / W example' }).click();
+    await page.getByRole('button', { name: 'Hello / World' }).click();
     await expect(page.locator('#export')).toBeEnabled();
     expect(new URL(page.url()).hash).toBe('');
   }

@@ -155,6 +155,12 @@ main {
 }
 .stage > canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
 .stage > canvas:active { cursor: grabbing; }
+.part-marker {
+  position: absolute; transform: translate(-50%,-125%); pointer-events: none;
+  border-radius: 50% 50% 50% 4px; background: #ffbb63; color: #191b21;
+  outline: 2px solid white; width: 25px; text-align: center; font-weight: 700; font-size: 14px; line-height: 25px;
+}
+.part-marker::after { content: ''; position: absolute; left: 50%; top: 100%; height: 9px; border-left: 2px solid #914900; }
 .stage-meta, #orbit-help, #empty { position: absolute; pointer-events: none; }
 .stage-meta { inset: auto auto 0 5%; display: flex; gap: 12px; font-size: .875rem; color: var(--muted); }
 #angle, #spacing-value { font-variant-numeric: tabular-nums; }
@@ -198,6 +204,14 @@ button:not([data-slot]):disabled { opacity: .58; cursor: default; }
 .pairs span { margin-right: auto; color: var(--muted); font-size: .875rem; font-weight: 500; }
 .pairs button { background: transparent; border: none; border-radius: 0; padding-inline: 3px; font-size: .9375rem; font-weight: 550; }
 .pairs button { position: relative; }
+.pairs .return-work { color: var(--front); margin-left: auto; }
+.pairs:has([role="alert"]) { flex-wrap: wrap; row-gap: 4px; }
+.pairs [role="alert"] { order: 2; }
+.examples .art-warning, .pairs .art-warning { scroll-margin-block: 16px; }
+@media (max-width: 950px) {
+  .pairs { flex-wrap: wrap; }
+  .pairs .return-work { flex-basis: 100%; order: 1; }
+}
 .pairs button[aria-pressed="true"] { color: var(--front); font-weight: 700; }
 .pairs button i { position: absolute; inset: auto 0 0; height: 2px; background: var(--accent); pointer-events: none; }
 .transport { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; margin-block-start: 4px; color: var(--muted); font-size: .8125rem; }
@@ -327,7 +341,7 @@ button:not([data-slot]):disabled { opacity: .58; cursor: default; }
 @media (max-width: 430px) {
   .stage-meta { left: 0; gap: 5px; }
   #orbit-help { right: 0; }
-  .pinch-hint, .pairs [data-pair="H/W"] { display: none; }
+  .pinch-hint { display: none; }
   .transport { gap: 8px; }
   #projection-toggle { font-size: .8125rem; }
   .notes { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; }

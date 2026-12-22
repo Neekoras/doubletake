@@ -1,5 +1,11 @@
 # Doubletake
 
+Each view defines an outline, not a picture pasted on a face. Imagine pushing the front outline straight back and the side outline straight across. The sculpture is the material they share. An image cutout, a drawing and a word all work the same way, so you can mix them in any of nine combinations. A detail at a height where the other view is blank has nothing to intersect.
+
+Try **Key to the City** (image and drawing) or **Safe Passage** (two image cutouts). Turn 90° to see the second reading. **Return to my work** restores the previous design and in-memory editing tools. After a reload the same history entry can restore fitted outlines, but not the original photo or its editing history. A copied example link does not include the return checkpoint.
+
+**Download proof sheet · PNG** saves a 1600 × 2000 portrait with an angled view, both finished silhouettes and scaled print dimensions. The image uses the accepted sculpture, not your camera position, source photos or unfinished edits.
+
 New sculptures use [Smooth geometry](SMOOTH.md) for both preview and export. Choose **Pixel** for the original block style and grid-specific print repairs. Older links open in Pixel. Both styles support text, drawings and local photo cutouts independently on either side.
 
 [Open Doubletake](https://shadow.neekoras.com/) to turn two messages into a 3D sculpture that reads differently from the front and side. The browser builds the mesh and exports an upright, millimeter-scale STL. Share links carry the messages, fonts, finish, and print options.
@@ -50,7 +56,9 @@ If one view has ink at a height where the other is blank, select **Fix height ga
 
 Choose **STL scale** to resize a download uniformly, including the clearances and any base. Width, depth and height measure the occupied solid in millimeters. Camera zoom does not affect the file. Shared links remember scale; choosing an example restores 100%. Confirm the result fits your printer in a slicer.
 
-Both styles report connected parts and floating parts and can add a flat base. Smooth calculates those counts directly from the curved solid. The M / W repair example selects Pixel to demonstrate grid repairs.
+Both styles report connected parts and floating parts and can add a flat base. In **Echo / Quiet**, select the floating fragment in Print Check, preview its post and inspect both silhouettes before keeping it. Posts become permanent material in the STL. You can remove them individually in the studio. A post can change either reading. Use **Grow / Bloom** for Pixel grid repairs.
+
+Try **Winter Square** for a two-part repair. Attach either floating lantern to the pavement, then the other. Each post becomes a lamp stand. Turn the tower sideways to see the fir tree. In **High Tide**, the posts become kite strings in front and hide inside the lighthouse from the side.
 
 ### Pixel measurements and repairs
 
@@ -60,7 +68,7 @@ For narrow runs, Print Check shows the smallest available scale that reaches the
 
 Even a single solid can have a downward tip that only joins the body higher up. Print Check flags each face-connected region in a horizontal grid slice above the bed with no overlap in the slice below. It uses the prepared model after print adjustments. This is not a simulation of slicer layers and does not detect every overhang.
 
-- [**M / W**, Classic Blocks](https://shadow.neekoras.com/?message1=M&font1=classic&font2=classic&repair=true): remove one redundant floating part to leave one solid part.
+- **Grow / Bloom**, Classic Blocks: compare the floating details before and after removing redundant material.
 - [**HELLO / WORLD**, Classic Blocks](https://shadow.neekoras.com/?message1=HELLO&message2=WORLD&font1=classic&font2=classic&base=true): join five grounded parts with a base below the letters.
 - [**DOUBLE / TAKE**, Grotesk Sans](https://shadow.neekoras.com/?message1=DOUBLE&message2=TAKE&font1=grotesk&font2=grotesk&bridge=true&base=true): connect all four floating parts inside the silhouettes, then join the six grounded parts with a base. The STL has one closed shell.
 - [**DOUBLE / TAKE**, Editorial Serif and Heavy Sans](https://shadow.neekoras.com/?message1=DOUBLE&message2=TAKE&font1=editorial&font2=heavy&bridge=true&base=true): connect five of nine floating parts. Four remain and need support; the STL has five closed shells including the base and the parts it joins.

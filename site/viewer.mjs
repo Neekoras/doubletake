@@ -2,10 +2,11 @@ import { buildSculpture } from './masks.mjs';
 import { artworkURL, readArtwork } from './artwork.mjs';
 import { showTransport, showWorkbench } from './workbench.jsx';
 import { showPairs } from './pairs.jsx';
+import { examples } from './examples.mjs';
 import { inspectPrint, preparePrint, measurePrint } from './print-check.mjs';
 import { drawProjections } from './projections.mjs';
 import { createRenderer } from './renderer.mjs';
-import { readSettings, settingsURL } from './settings.mjs';
+import { readSettings, settingsURL, printScales } from './settings.mjs';
 
 const element = id => document.getElementById(id);
 const stage = element('stage');
@@ -43,16 +44,69 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const pointers = new Map();
 const camera = { yaw: 32, pitch: 19, zoom: 1 };
 let settings, model;
+let displayedRevision, displayedWords;
+let savedWork, exampleName, drafts = [{},{}];
+let customized = false;
+function customize() {
+  if (exampleName && !customized) {
+    customized = true;
+    refreshPairs();
+  }
+}
 let art = [null, null], warning = '';
 let conflicts = [];
+let posts = '', pendingPosts = null, postNote = '';
+let postPreview = null, selectedPart = 0;
+const marker = document.createElement('span');
+marker.className = 'part-marker';
+marker.setAttribute('aria-hidden','true');
+marker.hidden = true;
+stage.append(marker);
+function clearPosts() {
+  postPreview = null;
+  selectedPart = 0;
+  posts = '';
+  pendingPosts = null;
+  postNote = '';
+}
+function togglePost(id) {
+  if (smoothing || postPreview || modelFrame || !model.islands?.some(p=>p.id===id)) return;
+  selectedPart = model.islands.findIndex(p=>p.id===id);
+  const selection = posts.split('.').filter(Boolean);
+  const index = selection.findIndex(token=>token.startsWith(id+'_'));
+  if (index>=0) selection.splice(index,1);
+  else selection.push(id);
+  pendingPosts = selection.join('.');
+  postNote = '';
+  refreshModel();
+}
+function resolvePreview(keep) {
+  if (!postPreview || modelFrame || smoothing) return;
+  if (keep) {
+    posts = postPreview.recipe;
+    customize();
+  }
+  else model = postPreview.before;
+  postPreview = null;
+  preparedPrint = {parts:model.parts, floating:model.floating, highlighted:new Set()};
+  saveSettings();
+  present();
+}
 function applyFixes(pair) {
+  customize();
+  clearPosts();
   art = pair;
   saveSettings();
   refreshModel();
 }
 let invalidLink = false;
 const reading = i => art[i] ? (art[i].kind === 'draw' ? 'Drawing' : 'Image') : settings[`message${i + 1}`];
-const shareURL = () => artworkURL(settingsURL(location.href, settings), art);
+function shareURL() {
+  const url = artworkURL(settingsURL(location.href, settings), art);
+  if (posts) url.searchParams.set('posts',posts);
+  else url.searchParams.delete('posts');
+  return url;
+}
 // Update before the next animation frame so Copy sees even a just-typed edit.
 let snapshot;
 function currentShare() { return snapshot; }
@@ -60,6 +114,8 @@ function trackShare(url) {
   if (snapshot?.url !== url) snapshot = { url };
 }
 function setArt(i, item) {
+  customize();
+  clearPosts();
   art[i] = item;
   if (item) linked = false;
   camera.zoom = 1;
@@ -68,6 +124,7 @@ function setArt(i, item) {
 }
 let sourceModel, printAnalysis, preparedPrint;
 let smoothing = false, smoothJob, smoothTimer, idleWorker;
+let spacingTimer, generation = 0;
 const hasSolid = () => Boolean(model.indices?.length || model.cubes?.length);
 let frame = 0;
 let modelFrame = 0;
@@ -85,13 +142,21 @@ const shortest = (from, to) => wrap(to - from + 180) - 180;
 
 function render() {
   frame = 0;
-  renderer.draw(camera);
+  const island = inspecting && !smoothing && model.islands?.[selectedPart];
+  const center = island && island.min.map((v,i)=>(v+island.max[i])/2);
+  const point = renderer.draw(camera,center);
+  marker.hidden = !point || point.some(n=>n<0 || n>100);
+  if (!marker.hidden) {
+    marker.style.left = `${point[0]}%`;
+    marker.style.top = `${point[1]}%`;
+    marker.textContent = selectedPart+1;
+  }
   const yaw = wrap(camera.yaw);
   const front = yaw === 0 && camera.pitch === 0;
   const side = yaw === 90 && camera.pitch === 0;
   const degrees = Math.round(yaw) % 360;
   const label = front ? 'Front view' : side ? 'Side view' : 'Angled view';
-  const message = front ? reading(0) : side ? reading(1) : '';
+  const message = front ? displayedWords[0] : side ? displayedWords[1] : '';
   const revealAction = reducedMotion.matches ? (front ? 'Show side view' : 'Show front view') :
     revealing ? 'Stop reveal' : 'Reveal both views';
   if (revealLabel.textContent !== revealAction) {
@@ -99,7 +164,7 @@ function render() {
     revealButton.toggleAttribute('data-revealing', revealing);
   }
   angle.textContent = `${degrees}°`;
-  viewLabel.textContent = targetYaw === null ? label : targetYaw === 0 ? 'Turning to front' : 'Turning to side';
+  viewLabel.textContent = (smoothing || modelFrame) && hasSolid() ? 'Updating…' : targetYaw === null ? label : targetYaw === 0 ? 'Turning to front' : 'Turning to side';
   exhibit.dataset.view = front ? 'front' : side ? 'side' : 'angled';
   showTransport({ degrees, label, cycling: settings.isCycling, rotate, setCycling });
   for (const button of views) {
@@ -118,21 +183,36 @@ function requestRender() {
 }
 
 let addressRetry, addressStale = false;
-function writeAddress(url, attempt = 0) {
-  clearTimeout(addressRetry);
-  const before = location.href;
-  if (before !== url.href) {
+function tryAddress(url,checkpoint) {
+  const outOfDate = () => {
+    const previous = history.state?.doubletakeReturn;
+    return location.href!==url.href || checkpoint?.url!==previous?.url ||
+      checkpoint?.exampleName!==previous?.exampleName || checkpoint?.customized!==previous?.customized;
+  };
+  if (outOfDate()) {
     try {
-      history.replaceState(history.state, '', url);
+      const state = {...history.state};
+      if (checkpoint) state.doubletakeReturn = checkpoint;
+      else delete state.doubletakeReturn;
+      history.replaceState(state, '', url);
     } catch (error) {
       // Browsers may throttle rapid slider or text edits. Keep rendering.
       if (error.name !== 'SecurityError') throw error;
     }
   }
-  addressStale = location.href !== url.href;
+  return !outOfDate();
+}
+
+function writeAddress(url, attempt = 0) {
+  clearTimeout(addressRetry);
+  const before = location.href;
+  const checkpoint = savedWork && {url:savedWork.url,exampleName,customized};
+  addressStale = !tryAddress(url,checkpoint);
   if (!addressStale || attempt === 3) return;
   addressRetry = setTimeout(() => {
-    if (location.href !== before || snapshot.url !== url.href) return;
+    // Later writes and navigation cancel this timer. A restored legacy
+    // address need not equal the normalized Copy link for the same design.
+    if (location.href !== before) return;
     writeAddress(url, attempt + 1);
     if (!addressStale) refreshEditor();
   }, [1000, 5000, 25000][attempt]);
@@ -141,7 +221,7 @@ function writeAddress(url, attempt = 0) {
 function saveSettings() {
   if (invalidLink) return;
   const url = shareURL();
-  trackShare(url.href);
+  trackShare(postPreview || pendingPosts!==null || model?.invalidPosts ? null : url.href);
   writeAddress(url);
 }
 
@@ -159,12 +239,15 @@ function refreshProjections() {
   projectionViews.hidden = !hasModel;
   projectionEmpty.hidden = hasModel;
   if (!hasModel) return;
-  projectionCanvases[0].setAttribute('aria-label', `Front silhouette: ${reading(0)}`);
-  projectionCanvases[1].setAttribute('aria-label', `Side silhouette: ${reading(1)}`);
+  projectionCanvases[0].setAttribute('aria-label', `Front silhouette: ${displayedWords[0]}`);
+  projectionCanvases[1].setAttribute('aria-label', `Side silhouette: ${displayedWords[1]}`);
   drawProjections(model, projectionCanvases);
 }
 
 function cancelSmooth() {
+  generation++;
+  clearTimeout(spacingTimer);
+  spacingTimer = null;
   clearTimeout(smoothTimer);
   smoothJob?.terminate();
   smoothJob = null;
@@ -173,13 +256,16 @@ function cancelSmooth() {
 
 function refreshPrint(profilesReady = false) {
   if (profilesReady) {
+    const request = ++generation;
     smoothing = true;
     preparedPrint = {parts:0, floating:0, highlighted:new Set()};
-    model = {edges:sourceModel.edges,cubes:[]};
+    // Keep the last complete mesh for consecutive edits, never across a
+    // navigation or example change. Pending work cannot be exported.
+    if (displayedRevision !== revision || !model?.indices) model = {edges:sourceModel.edges,cubes:[]};
     empty.textContent = 'Shaping curves…';
     present();
     function finish(mesh) {
-      if (job !== smoothJob) return;
+      if (request !== generation || job !== smoothJob) return;
       if (mesh) {
         // Keep the compiled geometry engine warm between completed edits.
         job.onmessage = job.onerror = job.onmessageerror = null;
@@ -187,10 +273,25 @@ function refreshPrint(profilesReady = false) {
         smoothJob = null;
       }
       cancelSmooth();
+      if (pendingPosts !== null) {
+        if (mesh && !mesh.invalidPosts) {
+          if (pendingPosts.length > posts.length) postPreview = {recipe:mesh.recipe,before:model};
+          else posts = mesh.recipe;
+          pendingPosts = null;
+          if (!postPreview) saveSettings();
+        } else {
+          pendingPosts = null;
+          postNote = 'No clear path to grounded material. Try a flat base or adjust the shape.';
+          refreshModel();
+          return;
+        }
+      }
       if (mesh) {
+        if (mesh.invalidPosts) warning = 'These posts no longer match this shape. Remove them to continue.';
         model = mesh;
         preparedPrint = {parts:mesh.parts, floating:mesh.floating, highlighted:new Set()};
       } else {
+        model = {edges:sourceModel.edges,cubes:[]};
         warning = 'Could not shape these curves. Simplify the design or choose Pixel.';
         empty.textContent = warning;
       }
@@ -204,7 +305,8 @@ function refreshPrint(profilesReady = false) {
       job.onmessage = ({data}) => finish(data);
       job.onerror = job.onmessageerror = () => finish(null);
       smoothTimer = setTimeout(()=>finish(null),30000);
-      job.postMessage({settings,art:art.map(item=>item && ({mask:item.mask,aspect:item.aspect}))});
+      job.postMessage({settings:{...settings,posts:pendingPosts ?? posts},art:art.map(item=>item && ({mask:item.mask,
+        aspect: Math.round((item.aspect ?? item.mask[0].length/item.mask.length)*1e6)/1e6}))});
     } catch { finish(null); }
     return;
   }
@@ -214,6 +316,12 @@ function refreshPrint(profilesReady = false) {
 }
 
 function present() {
+  stage.setAttribute('aria-busy',String(smoothing));
+  if (!smoothing || !hasSolid()) {
+    displayedRevision = revision;
+    displayedWords = [reading(0), reading(1)];
+    viewWords.forEach((word,i) => word.textContent = displayedWords[i]);
+  }
   showPrintModel();
   refreshProjections();
   empty.hidden = hasSolid();
@@ -227,6 +335,9 @@ function refreshEditor() {
   if (inspecting && parts && !settings.smooth) preparedPrint.dimensions ??= measurePrint(preparedPrint.model);
   const available = { repair: printAnalysis.removableParts, bridge: printAnalysis.floatingParts, base: printAnalysis.groundedParts >= 2 };
   const notes = [];
+  const unsafeScale = !smoothing && model.invalidScales?.includes(settings.printScale);
+  const nearestScale = unsafeScale && printScales.filter(s=>!model.invalidScales.includes(s))
+    .sort((a,b)=>Math.abs(a-settings.printScale)-Math.abs(b-settings.printScale))[0];
   if (removed) notes.push(`Removed ${removed} ${removed === 1 ? 'part' : 'parts'}. Both message silhouettes match the original.`);
   if (bridges) notes.push('Connected floating parts without changing either silhouette.');
   if (settings.bridge && !bridges && floating) notes.push('No connection fits inside both silhouettes.');
@@ -237,16 +348,24 @@ function refreshEditor() {
   if (settings.smooth) {
     notes.length = 0;
     if (floating) notes.push('Floating parts need support. Check the sliced model.');
-    else if (parts > 1) notes.push('Separate parts touch the bed. Try adding a base.');
-    else if (parts) notes.push('One connected part. Check adhesion and supports in your slicer.');
+    if (floating && model.postLimit) notes.push('Selective posts are available for designs with up to 128 separate parts.');
+    if (!floating && parts > 1) notes.push('Separate parts touch the bed. Try adding a base.');
+    else if (parts===1 && !floating) notes.push('One connected part. Check adhesion and supports in your slicer.');
   }
-  trackShare(invalidLink ? null : shareURL().href);
+  trackShare(invalidLink || model.invalidPosts || postPreview || pendingPosts !== null || (posts && smoothing) ? null : shareURL().href);
   showWorkbench({
     dimensions: inspecting ? preparedPrint.dimensions : null,
-    settings: { ...settings }, linked, revision, update, example, inspect, download,
+    settings: { ...settings }, linked, revision, update, example, inspect, download, downloadSheet,
+    drafts, exampleName, customized, returnToWork:savedWork && returnToWork,
+    restoredCheckpoint:savedWork && !savedWork.settings,
+    returnBlocked:savedWork?.blocked==='editor',
     art: [...art], setArt, warning, url: snapshot.url, snapshot, currentShare,
     conflicts, applyFixes, addressStale,
     print: { parts, floating, notes: notes.join(' '), available, open: inspecting, smoothing,
+      unsafeScale, nearestScale,
+      islands:model.islands, togglePost, postNote, invalidPosts:model.invalidPosts,
+      preview:postPreview && model, resolvePreview, selectedPart,
+      selectPart(i) { selectedPart=i; requestRender(); refreshEditor(); },
       bounds: model.indices ? [0,2,1].map(i=>model.edges[i][1]*2) : null },
   });
 }
@@ -276,29 +395,54 @@ function refreshModel() {
   printAnalysis = result.profilesReady ? {} : inspectPrint(sourceModel);
   refreshColor();
   refreshPrint(result.profilesReady);
-  viewWords[0].textContent = reading(0);
-  viewWords[1].textContent = reading(1);
-  showPairs(`${reading(0)}/${reading(1)}`, example, reducedMotion.matches);
+  refreshPairs();
 }
 
 function queueModelRefresh() {
+  // Invalidate now: the worker can reply before the next animation frame.
+  if (smoothJob) cancelSmooth();
   if (!modelFrame) modelFrame = requestAnimationFrame(refreshModel);
 }
 
-function update(key, value) {
+function update(key, value, reason) {
+  if (key==='spacing-end') {
+    if (spacingTimer) refreshModel();
+    return;
+  }
+  if (key === 'clear-posts') {
+    clearPosts();
+    saveSettings();
+    return refreshModel();
+  }
+  if (settings[key]===value && key!=='link-fonts') return;
+  if (key !== 'color' && key !== 'printScale' && key !== 'link-fonts' && settings[key]!==value) clearPosts();
   if (key === 'link-fonts') {
     linked = value;
     if (!linked || settings.font1 === settings.font2) return refreshEditor();
+    clearPosts();
     settings.font2 = settings.font1;
   } else {
     settings[key] = value;
     if (linked && (key === 'font1' || key === 'font2')) settings.font1 = settings.font2 = value;
   }
+  customize();
   saveSettings();
   if (key === 'printScale') return refreshEditor();
   if (key === 'color') {
     refreshColor();
     refreshEditor();
+  } else if (settings.smooth && key==='spacing' && (reason==='drag' || reason==='track-press')) {
+    // Move the thumb immediately; do not restart WASM for every pointermove.
+    // The timeout also settles interrupted drags with no commit callback.
+    cancelSmooth();
+    cancelAnimationFrame(modelFrame);
+    modelFrame=0;
+    smoothing=true;
+    preparedPrint={parts:0,floating:0,highlighted:new Set()};
+    stage.setAttribute('aria-busy','true');
+    requestRender();
+    refreshEditor();
+    spacingTimer=setTimeout(refreshModel,160);
   } else if (key === 'spacing' || key.startsWith('message')) {
     queueModelRefresh();
   } else if (!settings.smooth && !modelFrame && ['repair', 'bridge', 'base'].includes(key)) {
@@ -365,7 +509,7 @@ function cycle(yaw = 0) {
 }
 
 function announceReading(yaw) {
-  revealStatus.textContent = yaw === 0 ? `Front reads ${reading(0)}.` : `Side reads ${reading(1)}.`;
+  revealStatus.textContent = yaw === 0 ? `Front reads ${displayedWords[0]}.` : `Side reads ${displayedWords[1]}.`;
 }
 
 function revealSide() {
@@ -375,35 +519,107 @@ function revealSide() {
   } });
 }
 
+function initialSettings(search) {
+  const initial = readSettings(search);
+  if (!search) Object.assign(initial,{smooth:true,message1:'YES',message2:'NO',font1:'grotesk',font2:'grotesk'});
+  return initial;
+}
+
 function restoreSettings() {
+  savedWork = exampleName = null;
+  customized = false;
+  const checkpoint = history.state?.doubletakeReturn;
+  if (checkpoint && typeof checkpoint.url==='string' && URL.canParse(checkpoint.url)) {
+    const target = new URL(checkpoint.url);
+    if (target.origin===location.origin && target.pathname===location.pathname) {
+      savedWork = {url:target.href};
+      exampleName = checkpoint.exampleName;
+      customized = checkpoint.customized;
+    }
+  }
+  drafts = [{},{}];
   clearTimeout(addressRetry);
   addressStale = false;
   cancelMotion();
-  settings = readSettings(location.search);
+  settings = initialSettings(location.search);
+  clearPosts();
+  const params = new URLSearchParams(location.search);
+  if (params.has('posts')) {
+    const value = params.get('posts');
+    posts = params.getAll('posts').length === 1 && value.length<=300 && /^v1-[a-z0-9]+-[a-z0-9]+_\d{1,2}(\.v1-[a-z0-9]+-[a-z0-9]+_\d{1,2}){0,11}$/.test(value) ? value : 'invalid';
+    settings.smooth = true;
+  }
   const restored = readArtwork(location.hash, new URLSearchParams(location.search).has('artwork'));
   invalidLink = !restored;
   art = restored ?? [null, null];
-  if (!location.search) {
-    settings.smooth = true;
-    settings.message1 = 'YES';
-    settings.message2 = 'NO';
-    settings.font1 = settings.font2 = 'grotesk';
-  }
   revision++;
   linked = false;
-  inspecting = settings.repair || settings.base || settings.bridge;
+  inspecting = Boolean(posts || settings.repair || settings.base || settings.bridge);
   if (settings.printScale !== 100) inspecting = true;
   refreshModel();
   if (settings.isCycling) cycle();
 }
 
-function example(pair, options = {}) {
+function refreshPairs() {
+  showPairs(customized ? null : exampleName ?? `${reading(0)}/${reading(1)}`, example, reducedMotion.matches, savedWork && returnToWork, savedWork?.blocked==='gallery');
+}
+
+function returnToWork() {
+  if (!savedWork) return;
+  const target = new URL(savedWork.url);
+  // Do not discard the example or its recovery checkpoint until the
+  // browser accepts the navigation. Retry a transient throttle once.
+  if (!tryAddress(target,null) && !tryAddress(target,null)) {
+    savedWork.blocked=element('work').classList.contains('editing') ? 'editor' : 'gallery';
+    refreshPairs();
+    refreshEditor();
+    return;
+  }
+  clearTimeout(addressRetry);
+  addressStale=false;
+  cancelMotion();
+  clearPosts();
+  const previous = savedWork;
+  savedWork = exampleName = null;
+  customized = false;
+  edit.focus();
+  if (!previous.settings) return restoreSettings();
+  ({settings,art,posts,linked,inspecting,drafts} = previous);
+  Object.assign(camera,previous.camera);
+  revision++;
+  refreshModel();
+  if (settings.isCycling) cycle();
+}
+
+function example(pair, options = examples[pair] ?? {}) {
+  if (customized && !window.confirm('Replace your edits to this example? Your original work will still be available.')) return;
+  customized = false;
+  if (!invalidLink && !savedWork) {
+    savedWork = {settings:{...settings},art,posts,linked,inspecting,drafts,camera:{...camera},url:addressStale?shareURL().href:location.href};
+  }
+  // Reset from the original work, never from edits to the last example.
+  if (savedWork) {
+    const original = savedWork.settings ?? initialSettings(new URL(savedWork.url).search);
+    settings = {...original,isCycling:settings.isCycling};
+    linked = savedWork.linked ?? false;
+  }
+  exampleName = pair;
+  drafts = [{},{}];
+  clearPosts();
   invalidLink = false;
-  art = [null, null];
+  art = options.art ? [...options.art] : [null, null];
+  if (examples[pair]) {
+    stopCycle();
+    settings.smooth = true;
+    settings.spacing = 0;
+    linked = false;
+    Object.assign(camera,{yaw:0,pitch:0});
+  }
   [settings.message1, settings.message2] = pair.split('/');
   revision++;
   camera.zoom = 1;
-  settings.repair = settings.base = settings.bridge = false;
+  settings.repair = settings.bridge = false;
+  settings.base = Boolean(options.base);
   settings.printScale = 100;
   if (options.font) settings.font1 = settings.font2 = options.font;
   if (options.pixel) settings.smooth = false;
@@ -420,6 +636,11 @@ function example(pair, options = {}) {
 function inspect(open) {
   if (inspecting === open) return;
   inspecting = open;
+  if (!open && postPreview) return resolvePreview(false);
+  if (!open && pendingPosts!==null) {
+    pendingPosts=null;
+    return refreshModel();
+  }
   showPrintModel();
   refreshEditor();
 }
@@ -537,9 +758,30 @@ document.addEventListener('keydown', event => {
   }
 });
 
-async function download() {
+function requireFinishedModel() {
   if (modelFrame) refreshModel();
-  if (smoothing || !hasSolid() || warning) throw new Error('Incomplete sculpture');
+  if (smoothing || postPreview || !hasSolid() || warning) throw new Error('Incomplete sculpture');
+}
+
+async function downloadSheet() {
+  requireFinishedModel();
+  const specimen = {model, labels:[...displayedWords], color:settings.color, scale:settings.printScale/100};
+  const {proofSheet} = await import('./sheet.mjs');
+  const blob = await proofSheet(specimen);
+  const url = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'doubletake-proof-sheet.png';
+    link.click();
+  } finally {
+    setTimeout(()=>URL.revokeObjectURL(url),30000);
+  }
+}
+
+async function download() {
+  requireFinishedModel();
+  if (model.invalidScales?.includes(settings.printScale)) throw new Error('Unsafe STL scale');
   const filename = [reading(0), reading(1)].join('_').toLowerCase().replaceAll(' ', '-');
   const worker = new Worker(new URL('./export-worker.mjs', import.meta.url), { type: 'module' });
   let timeout;
@@ -573,7 +815,7 @@ async function download() {
 }
 
 reducedMotion.addEventListener('change', () => {
-  showPairs(`${reading(0)}/${reading(1)}`, example, reducedMotion.matches);
+  refreshPairs();
   const destination = targetYaw;
   const wasRevealing = revealing;
   cancelMotion();

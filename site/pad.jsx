@@ -57,7 +57,7 @@ function Tip({ nib, className }) {
 
 const nibs = Object.keys(tips).map(value => ({value, label: value[0].toUpperCase() + value.slice(1)}));
 
-export function Pad({ name, kind, initial, close, apply }) {
+export function Pad({ name, kind, initial, close, apply, draftKey = name }) {
   const pad = useRef(null);
   const [mode, setTool] = useState('brush');
   const remove = mode === 'remove';
@@ -72,7 +72,7 @@ export function Pad({ name, kind, initial, close, apply }) {
   const options = useRef(null);
   options.current = { tool, remove, diameter, smoothing, pressure: true, mirror, nib, drawing: kind === 'draw' };
   const photo = kind === 'image';
-  const [draft, setDraft] = useState(() => photo ? null : recover(name));
+  const [draft, setDraft] = useState(() => photo ? null : recover(draftKey));
   const [saved, setSaved] = useState(null);
   const picker = useRef(null), choose = useRef(null), request = useRef(null);
   const cancelButton = useRef(null);
@@ -151,7 +151,7 @@ export function Pad({ name, kind, initial, close, apply }) {
         setDraft(null);
         // Undo can return to the applied raster, which may have fitted-only fixes.
         const pending = !next.atOpening && next.mask;
-        const ok = remember(name, pending ? next.image : null);
+        const ok = remember(draftKey, pending ? next.image : null);
         setSaved(ok && !pending ? null : ok);
       }
     });
@@ -159,7 +159,7 @@ export function Pad({ name, kind, initial, close, apply }) {
       { source: initial?.source, adjust: initial?.adjust, edits: initial?.edits }, null,
       initial && { mask: initial.mask, aspect: initial.aspect });
     return () => pad.current.destroy();
-  }, [initial, photo, name]);
+  }, [initial, photo, draftKey]);
   function shortcut(event) {
     if (event.target.closest?.('.ink-tip, [role=listbox], [role=option]')) return;
     const key = event.key.toLowerCase();
@@ -200,7 +200,7 @@ export function Pad({ name, kind, initial, close, apply }) {
       {initial?.corrected && !draft && <p className="ink-resume">This shape has fitted fixes. Changing its pixels refits this view without those fixes.</p>}
       {draft && <div className="ink-row ink-resume">
         <Button variant="outline" onClick={() => pad.current.replace(draft)}>Resume sketch</Button>
-        <Button variant="ghost" onClick={() => { remember(name, null); setDraft(null); }}>Discard draft</Button>
+        <Button variant="ghost" onClick={() => { remember(draftKey, null); setDraft(null); }}>Discard draft</Button>
       </div>}
       {saved === false && <span className="ink-resume" role="status">Draft storage unavailable. Apply before leaving.</span>}
       {photo && <div className="ink-upload">
@@ -260,7 +260,7 @@ export function Pad({ name, kind, initial, close, apply }) {
         </div>
         <Proof mask={paper.mask} aspect={paper.aspect} />
         <Button disabled={busy || !paper.mask} onClick={() => {
-          if (!photo && !draft) remember(name, null);
+          if (!photo && !draft) remember(draftKey, null);
           apply({ kind, image: paper.image, mask: paper.mask, aspect: paper.aspect && Number(paper.aspect.toFixed(6)), source, adjust, edits,
             corrected: initial?.corrected && paper.mask === initial.mask });
         }}>Use {name.toLowerCase()}</Button>
