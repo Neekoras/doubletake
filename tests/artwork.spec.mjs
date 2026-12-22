@@ -28,7 +28,7 @@ test('skip link, untouched edits and mode switches preserve shared silhouette bi
   await action('Use front').click();
   expect(new URL(page.url()).hash).toBe(original.hash);
   await action('Side text').click();
-  await action('Side image').click();
+  await action('Side artwork').click();
   await action('Use side').click();
   expect(new URL(page.url()).hash).toBe(original.hash);
 });
@@ -42,7 +42,7 @@ test('partial or over-budget art never exports an earlier solid', async ({ page,
     await page.locator('#edit').click();
     await expect(page.locator('.art-warning')).toHaveText(reason);
     await expect(page.locator('#export')).toBeDisabled();
-    await page.getByRole('button', { name: 'H / W example' }).click();
+    await page.getByRole('button', { name: 'Hello / World' }).click();
     await expect(page.locator('#export')).toBeEnabled();
     expect(new URL(page.url()).hash).toBe('');
   }
@@ -61,7 +61,7 @@ test('all nine pairings survive a fresh link and export exactly the selected sol
   const action = name => page.getByRole('button', { name, exact: true });
   async function choose(name, kind) {
     if (kind === 'text') return;
-    await action(`${name} ${kind}`).click();
+    await action(`${name} artwork`).click();
     if (kind === 'draw') await line(page, page.locator('.ink-paper canvas'));
     else await page.locator('input[type=file]').setInputFiles({ name: 'L.png', mimeType: 'image/png', buffer: Buffer.from(image,'base64') });
     await action('Use ' + name.toLowerCase()).click();
@@ -96,7 +96,7 @@ test('local photo cutout, failed replacement, crop and manual cleanup', async ({
   page.on('pageerror', error => console.error(error.message));
   await page.goto('/');
   await page.locator('#edit').click();
-  await page.getByRole('button', { name: 'Side image' }).click();
+  await page.getByRole('button', { name: 'Side artwork' }).click();
   const picker = page.locator('input[type=file]');
   const input = await page.evaluate(async () => {
     const c = document.createElement('canvas'); c.width = c.height = 180;
@@ -149,9 +149,45 @@ async function enter(page) {
   page.on('pageerror', error => console.error(error.message));
   await page.goto('/');
   await page.locator('#edit').click();
-  await page.getByRole('button', { name: 'Front draw', exact: true }).click();
+  await page.getByRole('button', { name: 'Front artwork', exact: true }).click();
   return page.locator('.ink-paper canvas');
 }
+
+test('one canvas restores sketches and photo tools across imports, undo and text switches', async ({ page }) => {
+  const canvas = await enter(page);
+  const button = name => page.getByRole('button', { name, exact: true });
+  const pixels = () => canvas.evaluate(c => [100,384].map(x => c.getContext('2d').getImageData(x,384,1,1).data[3]));
+  await canvas.click();
+  expect(await pixels()).toEqual([0,255]);
+  const png = await page.evaluate(() => {
+    const c = document.createElement('canvas'); c.width = c.height = 96;
+    c.getContext('2d').fillRect(0,0,30,96);
+    return c.toDataURL().split(',')[1];
+  });
+  await page.locator('input[type=file]').setInputFiles({name:'bar.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+  await expect(button('Invert')).toBeVisible();
+  expect(await pixels()).toEqual([255,0]);
+  await button('Undo').click();
+  await expect(button('Invert')).toHaveCount(0);
+  expect(await pixels()).toEqual([0,255]);
+  await button('Redo').click();
+  await canvas.click();
+  expect(await pixels()).toEqual([255,255]);
+  await button('Use front').click();
+  expect(readArtwork(new URL(page.url()).hash)[0].kind).toBe('image');
+  await button('Front text').click();
+  await button('Front artwork').click();
+  await expect(button('Show original photo')).toBeVisible();
+  expect(await pixels()).toEqual([255,255]);
+  await button('Start blank').click();
+  expect(await pixels()).toEqual([0,0]);
+  await button('Undo').click();
+  expect(await pixels()).toEqual([255,255]);
+  await button('Redo').click();
+  await canvas.click();
+  await button('Use front').click();
+  expect(readArtwork(new URL(page.url()).hash)[0].kind).toBe('draw');
+});
 
 test('wide strokes keep their aspect ratio and damaged links do not substitute text', async ({ page }) => {
   const canvas = await enter(page);
@@ -196,7 +232,7 @@ test('mirrored line and fill survive an interrupted drawing without changing the
   await page.reload();
   expect(new URL(page.url()).hash).toBe('');
   await page.locator('#edit').click();
-  await action('Front draw').click();
+  await action('Front artwork').click();
   await action('Resume sketch').click();
   expect(await sample()).toEqual([255,0,255]);
   await action('Use front').click();
@@ -215,7 +251,7 @@ test('mirrored line and fill survive an interrupted drawing without changing the
 test('photo adjustments preserve brush, eraser and crop intent even on unchanged pixels', async ({ page }) => {
   await page.goto('/');
   await page.locator('#edit').click();
-  await page.getByRole('button', { name:'Front image' }).click();
+  await page.getByRole('button', { name:'Front artwork' }).click();
   const data = await page.evaluate(() => {
     const c = document.createElement('canvas'); c.width = c.height = 768;
     const ctx = c.getContext('2d');

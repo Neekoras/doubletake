@@ -4,7 +4,7 @@ test('Alt wheel keeps the ink under the pointer and respects gestures and browse
   await page.goto('/');
   await page.locator('#edit').click();
   const button = name => page.getByRole('button',{name,exact:true});
-  await button('Front draw').click();
+  await button('Front artwork').click();
   const canvas = page.locator('canvas[data-tool]');
   const result = await canvas.evaluate(c => {
     const box = c.getBoundingClientRect();

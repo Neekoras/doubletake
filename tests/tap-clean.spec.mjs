@@ -7,7 +7,7 @@ test('Remove ink works by touch, stays separate from Mirror and resets on tool c
   const button = name => page.getByRole('button', { name, exact: true });
   const touch = locator => mobile ? locator.tap() : locator.click();
   await touch(page.locator('#edit'));
-  await touch(button('Front draw'));
+  await touch(button('Front artwork'));
   await touch(button('Mirror strokes'));
   const canvas = page.locator('canvas[data-tool]');
   async function dot() {

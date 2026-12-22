@@ -30,9 +30,9 @@ async function checkDownload(page, first, second, options) {
 }
 
 test('turn, repair and share a sculpture', async ({ page, browser }) => {
-  const front = page.getByRole('button', { name: 'Show front M', exact: true });
-  const side = page.getByRole('button', { name: 'Show side W', exact: true });
-  await page.getByRole('button', { name: 'M / W print repair example' }).click();
+  const front = page.getByRole('button', { name: 'Show front GROW', exact: true });
+  const side = page.getByRole('button', { name: 'Show side BLOOM', exact: true });
+  await page.getByRole('button', { name: 'Grow / Bloom' }).click();
   await expect(page.locator('#print-floating')).toHaveText('1');
   await front.click();
   await expect(front).toHaveAttribute('aria-pressed', 'true');
@@ -43,7 +43,7 @@ test('turn, repair and share a sculpture', async ({ page, browser }) => {
   await page.keyboard.press('Space');
   await expect(page.locator('#print-floating')).toHaveText('0');
   await expect(page.locator('#print-note')).toContainText('Both message silhouettes match');
-  await checkDownload(page, 'M', 'W', { repair: true });
+  await checkDownload(page, 'GROW', 'BLOOM', { repair: true });
   await page.evaluate(() => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
       writeText: async () => { throw new Error('Clipboard unavailable'); },
@@ -90,7 +90,7 @@ test('Canvas fallback draws the floating overlay and responds to color and repai
     };
   });
   await page.reload();
-  await page.getByRole('button', { name: 'M / W print repair example' }).click();
+  await page.getByRole('button', { name: 'Grow / Bloom' }).click();
   const canvas = page.locator('#fallback');
   await expect(canvas).toBeVisible();
   await page.getByText('Finish options', { exact: true }).click();
@@ -114,7 +114,8 @@ test('choose a font per view, link both fonts, and export that geometry', async 
   await page.goto('/');
   await page.getByRole('button', { name: 'Edit sculpture' }).click();
   await page.getByRole('button', { name: 'Pixel', exact: true }).click();
-  await page.getByRole('button', { name: 'H / W example' }).click();
+  await page.locator('#message1').fill('H');
+  await page.locator('#message2').fill('W');
   const front = page.getByRole('combobox', { name: 'Front font' });
   const side = page.getByRole('combobox', { name: 'Side font' });
   const selected = trigger => trigger.locator('[data-slot="select-value"]');

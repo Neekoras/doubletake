@@ -28,7 +28,7 @@ test('ink PNG keeps every committed alpha byte and excludes the original photo a
     expect(matches).toBe(true);
     return bytes;
   }
-  await page.locator('#edit').click();await action('Front draw').click();
+  await page.locator('#edit').click();await action('Front artwork').click();
   await expect(save).toBeDisabled();
   await ink.scrollIntoViewIfNeeded();
   const box = await ink.boundingBox();
@@ -41,7 +41,7 @@ test('ink PNG keeps every committed alpha byte and excludes the original photo a
   await page.mouse.up();await action('Undo').click();await download('front');
   await action('Undo').click();await expect(save).toBeDisabled();
   await action('Redo').click();await download('front');
-  await page.keyboard.press('Escape');await action('Side image').click();
+  await page.keyboard.press('Escape');await action('Side artwork').click();
   await page.locator('input[type=file]').setInputFiles({name:'art.png',mimeType:'image/png',buffer:png});
   await expect(page.getByText('Transparent background',{exact:true})).toBeVisible();
   await action('Show original photo').click();await action('Zoom in').click();

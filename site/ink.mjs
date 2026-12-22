@@ -187,7 +187,7 @@ export function mountPad(canvas, options, changed) {
     // History entries own immutable pixels. Reuse their proof on undo/redo,
     // including empty sheets and fitted-only corrections supplied on open.
     const entry = history[cursor];
-    entry.fitted ??= sampleInk(entry.image, options.current.drawing) ?? {};
+    entry.fitted ??= sampleInk(entry.image, entry.metadata?.kind === 'draw') ?? {};
     changed({ image: entry.image, metadata: entry.metadata, ...entry.fitted, atOpening: !!entry.opening,
       undo: cursor > 0, redo: cursor + 1 < history.length }, initial);
   }
@@ -199,13 +199,14 @@ export function mountPad(canvas, options, changed) {
     for (let i = 3; i < image.data.length; i += 4) {
       if (image.data[i] !== previous.image.data[i]) { unchanged = false; break; }
     }
-    if (unchanged && metadata?.source === previous.metadata?.source && metadata?.adjust === previous.metadata?.adjust) {
+    const sameKind = metadata?.kind === previous.metadata?.kind;
+    if (unchanged && sameKind && metadata?.source === previous.metadata?.source && metadata?.adjust === previous.metadata?.adjust) {
       const before = previous.metadata?.edits, after = metadata?.edits;
       if (before === after || (after && !after.some((v, i) => v !== (before?.[i] ?? 0)))) return;
     }
     history.splice(cursor + 1);
     if (group && group === history[cursor].group) history.pop();
-    history.push({ image, metadata, group, fitted: unchanged ? previous.fitted : undefined });
+    history.push({ image, metadata, group, fitted: unchanged && sameKind ? previous.fitted : undefined });
     if (history.length > (metadata?.source ? 12 : 20)) history.splice(0, history.length - (metadata?.source ? 12 : 20));
     cursor = history.length - 1;
     notify();
@@ -413,7 +414,7 @@ export function mountPad(canvas, options, changed) {
       cancel();
       ctx.clearRect(0, 0, size, size);
       if (image) ctx.putImageData(image, 0, 0);
-      if (!initial && !image && history[cursor].metadata?.source) {
+      if (!initial && !image && !metadata && history[cursor].metadata?.source) {
         const layer = overlayFor();
         layer.fillRect(0, 0, size, size);
         metadata = { ...history[cursor].metadata, edits: pack(layer) };

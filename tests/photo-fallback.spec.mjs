@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 test('failed cutout releases decoder and worker before contrast editing', async ({page}) => {
   await page.goto('/');
   await page.locator('#edit').click();
-  await page.getByRole('button',{name:'Front image'}).click();
+  await page.getByRole('button',{name:'Front artwork'}).click();
   const png = await page.evaluate(() => {
     const c = document.createElement('canvas');
     c.width = c.height = 180;

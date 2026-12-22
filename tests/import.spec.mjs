@@ -1,12 +1,12 @@
 import { test, expect } from '@playwright/test';
 
-test('paste and drop accept local bytes only inside the photo editor', async ({page}) => {
+test('paste and drop accept local bytes only inside the artwork editor', async ({page}) => {
   const requests = [];
   await page.route('https://example.invalid/**', route => { requests.push(route.request().url()); return route.abort(); });
   await page.goto('/');
   const action = name => page.getByRole('button',{name,exact:true});
   await page.locator('#edit').click();
-  await action('Front image').click();
+  await action('Front artwork').click();
   const canvas = page.locator('.ink-paper canvas').first();
   const send = (type,shape) => page.evaluate(async ([type,shape]) => {
     const data = new DataTransfer();
@@ -19,7 +19,7 @@ test('paste and drop accept local bytes only inside the photo editor', async ({p
     }
     const event = new Event(type,{bubbles:true,cancelable:true});
     Object.defineProperty(event,type==='paste'?'clipboardData':'dataTransfer',{value:data});
-    const target = type==='paste' ? document.activeElement : document.querySelector('.ink-paper');
+    const target = type==='paste' ? document.activeElement : document.querySelector('.ink-paper') ?? document.body;
     return !target.dispatchEvent(event);
   },[type,shape]);
   const pixels = () => canvas.evaluate(c => [192,576].map(x => c.getContext('2d').getImageData(x,384,1,1).data[3]));
@@ -55,7 +55,7 @@ test('paste and drop accept local bytes only inside the photo editor', async ({p
   await page.waitForFunction(() => window.delayedBitmap?.width === 0);
   expect(await pixels()).toEqual([255,0]);
   await page.keyboard.press('Escape');
-  await action('Front draw').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(await send('drop','left')).toBe(false);
   expect(requests).toEqual([]);
 });

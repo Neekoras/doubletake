@@ -57,7 +57,7 @@ function Tip({ nib, className }) {
 
 const nibs = Object.keys(tips).map(value => ({value, label: value[0].toUpperCase() + value.slice(1)}));
 
-export function Pad({ name, kind, initial, close, apply }) {
+export function Pad({ name, initial, close, apply, draftKey = name }) {
   const pad = useRef(null);
   const [mode, setTool] = useState('brush');
   const remove = mode === 'remove';
@@ -70,9 +70,12 @@ export function Pad({ name, kind, initial, close, apply }) {
   const [paper, setPaper] = useState({});
   const [pngError, setPngError] = useState(false);
   const options = useRef(null);
-  options.current = { tool, remove, diameter, smoothing, pressure: true, mirror, nib, drawing: kind === 'draw' };
+  options.current = { tool, remove, diameter, smoothing, pressure: true, mirror, nib };
+  const kind = paper.metadata?.kind ?? 'draw';
   const photo = kind === 'image';
-  const [draft, setDraft] = useState(() => photo ? null : recover(name));
+  const [draft, setDraft] = useState(() => recover(draftKey));
+  const hasDraft = useRef(false);
+  hasDraft.current = !!draft;
   const [saved, setSaved] = useState(null);
   const picker = useRef(null), choose = useRef(null), request = useRef(null);
   const cancelButton = useRef(null);
@@ -127,7 +130,7 @@ export function Pad({ name, kind, initial, close, apply }) {
       if (controller.signal.aborted) return;
       const image = renderPhoto(next, 50, !next.matte, false);
       pad.current.zoom(0);
-      pad.current.replace(image, false, { source: next, adjust: { detail: 50, contrast: !next.matte, invert: false } });
+      pad.current.replace(image, false, { kind: 'image', source: next, adjust: { detail: 50, contrast: !next.matte, invert: false } });
       setStatus('');
     } catch (error) {
       if (!controller.signal.aborted) setStatus(error instanceof DOMException ? 'Could not read this image.' : error.message);
@@ -140,26 +143,28 @@ export function Pad({ name, kind, initial, close, apply }) {
   }
   function tune(change) {
     const next = { ...adjust, ...change };
-    pad.current.replace(renderPhoto(source, next.detail, next.contrast, next.invert, edits), false, { source, adjust: next, edits }, group.current);
+    pad.current.replace(renderPhoto(source, next.detail, next.contrast, next.invert, edits), false, { kind, source, adjust: next, edits }, group.current);
   }
   const canvas = useCallback(node => {
-    if (photo) node.tabIndex = -1; // Keep menu and keyboard paste inside the popup after a stroke.
+    node.tabIndex = -1; // Keep menu and keyboard paste inside the popup after a stroke.
     pad.current = mountPad(node, options, (next, opening) => {
       setPaper({ ...next, hasInk: Boolean(next.mask) || hasAlpha(next.image) });
       setPngError(false);
-      if (!opening && !photo) {
+      if (!opening && next.metadata.kind === 'draw') {
+        // A blank sheet after a photo must not discard a recoverable sketch.
+        if (!next.mask && hasDraft.current) return;
         setDraft(null);
         // Undo can return to the applied raster, which may have fitted-only fixes.
         const pending = !next.atOpening && next.mask;
-        const ok = remember(name, pending ? next.image : null);
+        const ok = remember(draftKey, pending ? next.image : null);
         setSaved(ok && !pending ? null : ok);
       }
     });
     pad.current.replace(initial?.image ?? (initial?.mask && restoreInk(initial.originalMask ?? initial.mask, initial.aspect)), true,
-      { source: initial?.source, adjust: initial?.adjust, edits: initial?.edits }, null,
+      { kind: initial?.kind ?? 'draw', source: initial?.source, adjust: initial?.adjust, edits: initial?.edits }, null,
       initial && { mask: initial.mask, aspect: initial.aspect });
     return () => pad.current.destroy();
-  }, [initial, photo, name]);
+  }, [initial, draftKey]);
   function shortcut(event) {
     if (event.target.closest?.('.ink-tip, [role=listbox], [role=option]')) return;
     const key = event.key.toLowerCase();
@@ -183,11 +188,11 @@ export function Pad({ name, kind, initial, close, apply }) {
     return () => document.removeEventListener('keydown', shortcut);
   }, []);
   return <Dialog open onOpenChange={open => { if (!open) close(); }}>
-    <DialogContent className="ink-dialog" data-photo={photo}
-      {...(photo && { onPaste: transfer, onDragOver: transfer, onDrop: transfer })}>
+    <DialogContent className="ink-dialog" data-photo={!!source}
+      onPaste={transfer} onDragOver={transfer} onDrop={transfer}>
       <div className="ink-heading">
         <div className="flex items-center gap-2">
-          <DialogTitle>{name} · {photo ? 'Image' : 'Drawing'}</DialogTitle>
+          <DialogTitle>{name} · Artwork</DialogTitle>
           <IconAction icon={Download} label="Download ink PNG" disabled={busy || !paper.hasInk} onClick={() => {
             setPngError(false);
             try { saveInk(paper.image, name, () => setPngError(true)); }
@@ -199,24 +204,30 @@ export function Pad({ name, kind, initial, close, apply }) {
       </div>
       {initial?.corrected && !draft && <p className="ink-resume">This shape has fitted fixes. Changing its pixels refits this view without those fixes.</p>}
       {draft && <div className="ink-row ink-resume">
-        <Button variant="outline" onClick={() => pad.current.replace(draft)}>Resume sketch</Button>
-        <Button variant="ghost" onClick={() => { remember(name, null); setDraft(null); }}>Discard draft</Button>
+        <Button variant="outline" onClick={() => pad.current.replace(draft, false, { kind: 'draw' })}>Resume sketch</Button>
+        <Button variant="ghost" onClick={() => { remember(draftKey, null); setDraft(null); }}>Discard draft</Button>
       </div>}
       {saved === false && <span className="ink-resume" role="status">Draft storage unavailable. Apply before leaving.</span>}
-      {photo && <div className="ink-upload">
+      <div className="ink-upload">
         <div className="ink-row">
           <input ref={picker} hidden type="file" accept="image/png,image/webp,image/jpeg" aria-label="Choose photo" onChange={upload} />
           <Button ref={choose} variant="outline" onClick={() => picker.current.click()}><ImagePlus data-icon="inline-start" />{source ? 'Replace' : 'Choose image'}</Button>
           {busy && <Button ref={cancelButton} variant="outline" aria-label="Cancel import" onClick={cancelImport}>Cancel</Button>}
           {source && <Toggle variant="outline" pressed={reference} onPressedChange={showReference} aria-label="Show original photo">Original</Toggle>}
-          <span className="text-sm" role="status">{status || source?.method || 'Paste or drop an image here.'}</span>
+          {photo && <Button variant="outline" disabled={busy} onClick={() => {
+            pad.current.zoom(0);
+            pad.current.replace(null, false, { kind: 'draw' });
+            setTool('brush');
+            setStatus('');
+          }}>Start blank</Button>}
+          <span className="text-sm text-muted-foreground" role="status">{status || source?.method || 'Paste or drop here'}</span>
         </div>
         {source && <div className="ink-row">
           <div className="ink-setting" onPointerDownCapture={() => { group.current = {}; }} onPointerUpCapture={() => { group.current = null; }} onPointerCancel={() => { group.current = null; }}>Detail · {adjust.detail}<Slider min={1} max={99} value={adjust.detail} onValueChange={detail => tune({ detail })} thumbProps={{ 'aria-label': 'Detail' }} /></div>
           {source.matte && <Button variant="outline" onClick={() => tune({ contrast: !adjust.contrast })}>{adjust.contrast ? 'Cutout' : 'Contrast'}</Button>}
           <Button variant="outline" aria-pressed={adjust.invert} onClick={() => tune({ invert: !adjust.invert })}>Invert</Button>
         </div>}
-      </div>}
+      </div>
       <div className="ink-row ink-tools">
         <ToggleGroup value={[tool]} spacing={0} variant="outline" aria-label="Drawing tool" onValueChange={([next]) => next && setTool(next)}>
           <ToggleGroupItem value="brush" title="Brush (B)" aria-label="Brush"><Brush /></ToggleGroupItem>
@@ -260,7 +271,7 @@ export function Pad({ name, kind, initial, close, apply }) {
         </div>
         <Proof mask={paper.mask} aspect={paper.aspect} />
         <Button disabled={busy || !paper.mask} onClick={() => {
-          if (!photo && !draft) remember(name, null);
+          if (!photo && !draft) remember(draftKey, null);
           apply({ kind, image: paper.image, mask: paper.mask, aspect: paper.aspect && Number(paper.aspect.toFixed(6)), source, adjust, edits,
             corrected: initial?.corrected && paper.mask === initial.mask });
         }}>Use {name.toLowerCase()}</Button>

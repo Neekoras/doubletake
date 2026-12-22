@@ -213,7 +213,7 @@ function canvasRenderer(ctx) {
   };
 }
 
-export function createRenderer(gpu, fallback) {
+export function createRenderer(gpu, fallback, fixedSize=false) {
   const gl = gpu.getContext('webgl', { antialias: true });
   let renderer = gl && webGLRenderer(gl);
   let canvas = gpu;
@@ -223,6 +223,7 @@ export function createRenderer(gpu, fallback) {
   let camera = { yaw: 32, pitch: 19, zoom: 1 };
 
   function useFallback() {
+    if (canvas===fallback) return;
     gpu.hidden = true;
     fallback.hidden = false;
     canvas = fallback;
@@ -236,11 +237,11 @@ export function createRenderer(gpu, fallback) {
     draw(camera);
   });
 
-  function draw(view) {
+  function draw(view, marker) {
     camera = view;
     const ratio = Math.min(2, window.devicePixelRatio || 1);
-    const width = Math.max(1, Math.round(canvas.clientWidth * ratio));
-    const height = Math.max(1, Math.round(canvas.clientHeight * ratio));
+    const width = fixedSize ? canvas.width : Math.max(1, Math.round(canvas.clientWidth * ratio));
+    const height = fixedSize ? canvas.height : Math.max(1, Math.round(canvas.clientHeight * ratio));
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width;
       canvas.height = height;
@@ -262,6 +263,10 @@ export function createRenderer(gpu, fallback) {
     renderer.draw(width, height, [cos * horizontal, 0, sin * horizontal],
       [sin * rise * up, level * up, -cos * rise * up], [sin * level * depth, -rise * depth, -cos * level * depth],
       opacity, !rise && Math.abs(sin * cos) < 1e-10);
+    if (marker) {
+      const [a,b,c] = marker.map((v,i)=>v-size[i]/2);
+      return [50+50*horizontal*(cos*a+sin*c),50-50*up*(sin*rise*a+level*b-cos*rise*c)];
+    }
   }
 
   function updateFaces() {
@@ -288,10 +293,12 @@ export function createRenderer(gpu, fallback) {
   }
 
   return {
+    useFallback,
     setModel(nextModel, nextHighlights) {
       if (nextModel === model && nextHighlights === highlights) return;
       model = nextModel;
       highlights = nextHighlights;
+      if (!model) return renderer.setFaces([],null);
       updateFaces();
     },
     setColor(hex) {

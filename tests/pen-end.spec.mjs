@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 test('inverted pen erases for one gesture, including after a palm, without changing tools', async ({ page }) => {
   await page.goto('/');
   const action = name => page.getByRole('button',{name,exact:true});
-  await page.locator('#edit').click();await action('Front draw').click();
+  await page.locator('#edit').click();await action('Front artwork').click();
   const canvas = page.locator('canvas[data-tool]');
   await action('Fill').click();await canvas.click();await action('Line').click();
   const center = () => canvas.evaluate(c=>c.getContext('2d').getImageData(384,384,1,1).data[3]);

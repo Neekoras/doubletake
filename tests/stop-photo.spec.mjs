@@ -4,7 +4,7 @@ test('cancel import releases a pending cutout and preserves edits through late d
   if (info.project.name==='mobile') await page.setViewportSize({width:320,height:568});
   await page.goto('/');
   const action = name => page.getByRole('button',{name,exact:true});
-  await page.locator('#edit').click();await action('Front image').click();
+  await page.locator('#edit').click();await action('Front artwork').click();
   await page.evaluate(()=>{
     const decode = window.createImageBitmap.bind(window);
     window.createImageBitmap = async file => {

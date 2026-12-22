@@ -16,7 +16,7 @@ test('original photo follows zoom and replacement history without entering the i
     await page.locator('input[type=file]').setInputFiles({name:'trace.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
   };
   await page.locator('#edit').click();
-  await action('Front image').click();
+  await action('Front artwork').click();
   await upload(false);
   await action('Use front').click();
   const href=page.url();

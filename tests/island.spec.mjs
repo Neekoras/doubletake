@@ -3,7 +3,7 @@ import {test, expect} from '@playwright/test';
 test('Shift-fill removes one island through photo retuning and undo, without crossing corners', async ({page},info) => {
   await page.goto('/');await page.locator('#edit').click();
   const button = name => page.getByRole('button',{name,exact:true});
-  await button('Front image').click();
+  await button('Front artwork').click();
   const data = await page.evaluate(() => {
     const c = document.createElement('canvas');c.width = c.height = 768;
     const ctx = c.getContext('2d');
@@ -32,7 +32,7 @@ test('Shift-fill removes one island through photo retuning and undo, without cro
 test('Shift-fill latches on press, cancels drags and can undo clearing a full drawing', async ({page}) => {
   await page.goto('/');await page.locator('#edit').click();
   const button = name => page.getByRole('button',{name,exact:true});
-  await button('Side draw').click();await button('Fill').click();
+  await button('Side artwork').click();await button('Fill').click();
   const canvas=page.locator('canvas[data-tool]');await canvas.click();
   await canvas.scrollIntoViewIfNeeded();const b=await canvas.boundingBox();
   const x=b.x+b.width/2,y=b.y+b.height/2;
