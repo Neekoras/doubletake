@@ -4,7 +4,7 @@ import { comparePoses, orientPoint, section, triangles } from './orient.mjs';
 import { supports } from './supports.mjs';
 
 let bytes,points,options,printer,plans;
-self.onmessage=({data})=>{
+self.onmessage=async({data})=>{
   const {model,factor,profile,index,height,id}=data;
   try {
     if (model) {
@@ -14,6 +14,12 @@ self.onmessage=({data})=>{
       points=triangles(bytes);
       const result=comparePoses(points,profile);
       options=result.options;
+      // No layer requests are sent until the comparison arrives. Fingerprint
+      // the scaled mesh here so artwork never goes into tab storage.
+      try {
+        const digest=await crypto.subtle.digest('SHA-256',bytes);
+        result.mesh=Array.from(new Uint8Array(digest)).join('.');
+      } catch { /* Insecure contexts can still preview and export. */ }
       self.postMessage(result);
     } else if (data.save) {
       const ribs=data.supported?data.selected.map(i=>plans.get(index).ribs[i]):[];

@@ -42,6 +42,13 @@ test('edit individual ribs in both preview sizes and export just the selection',
   await study.getByRole('button',{name:'Remove',exact:true}).click();await pick(active);
   await expect(study).toContainText(`${count} of ${count} ribs`);
   const edited=await active.getAttribute('d');expect(edited).not.toBe(auto);
+  await study.getByText('Orientation & layer preview').click();
+  await expect(study.getByRole('checkbox')).toHaveCount(0);
+  await study.getByText('Orientation & layer preview').click();
+  await expect(active).toHaveAttribute('d',edited);
+  await page.reload();await page.click('#edit');
+  await study.locator('summary').click();
+  await expect(active).toHaveAttribute('d',edited);
   await study.screenshot({path:info.outputPath('edit.png'),scale:'css'});
   await study.getByRole('slider').press('End');await expect(active).toHaveCount(0);
   const [file]=await Promise.all([page.waitForEvent('download'),study.getByText('Download supported 3MF').click()]);
@@ -49,12 +56,43 @@ test('edit individual ribs in both preview sizes and export just the selection',
   const xml=strFromU8(unzipSync(await readFile(await file.path()))['3D/3dmodel.model']);
   const points=[...xml.matchAll(/<vertex x="([^"]+)" y="([^"]+)" z="([^"]+)"/g)].map(m=>m.slice(1).map(Number));
   const depth=Math.max(...points.map(p=>p[1]));
+  let volume=0;
+  for(let i=points.length-count*8;i<points.length;i+=8) {
+    const block=points.slice(i,i+8);
+    volume+=[0,1,2].reduce((v,k)=>v*(Math.max(...block.map(p=>p[k]))-Math.min(...block.map(p=>p[k]))),1);
+  }
+  const grams=volume*1.24/1000;
+  await expect(study).toContainText(`Solid ribs · ${grams.toFixed(2)} g · $${(grams*.025).toFixed(2)}`);
   expect(points.slice(-count*8).filter((_,i)=>i%8===0).map(([x,y])=>[x,depth-y])).toEqual([...edited.matchAll(/M([^,]+),([^h]+)h/g)].map(m=>m.slice(1).map(Number)));
   await study.getByRole('combobox').click();await page.getByRole('option',{name:/Upright/}).click();
   await expect(active).not.toHaveAttribute('d',edited);
   await study.getByRole('combobox').click();await page.getByRole('option',{name:/Top down/}).click();
   await expect(active).toHaveAttribute('d',edited);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+});
+
+test('empty layouts survive reopening but stay isolated from other sizes',async({page})=>{
+  await page.goto('/?message1=YES&message2=NO&smooth=false&target=0:198');await page.click('#edit');
+  const study=page.locator('#layer-study');await study.locator('summary').click();
+  await study.getByRole('checkbox').click();await study.getByText('Clear',{exact:true}).click();
+  await expect(study).toContainText('0 of 0 ribs');
+  await study.getByText('Orientation & layer preview').click();await expect(study.getByRole('checkbox')).toHaveCount(0);
+  await study.getByText('Orientation & layer preview').click();await expect(study).toContainText('0 of 0 ribs');
+  await expect(study.getByText(/Solid ribs/)).toHaveCount(0);
+  await page.fill('#millimeters','120');await page.press('#millimeters','Enter');
+  await expect(study.locator('[data-supports]')).toBeVisible();
+  await page.fill('#millimeters','198');await page.press('#millimeters','Enter');
+  await expect(study).toContainText('0 of 0 ribs');
+  await study.getByText('Restore automatic supports').click();await expect(study.locator('[data-supports]')).toBeVisible();
+});
+
+test('tab storage failure is visible and does not block export',async({page})=>{
+  await page.addInitScript(()=>Object.defineProperty(window,'sessionStorage',{get(){throw Error('Blocked');}}));
+  await page.goto('/?message1=YES&message2=NO&smooth=false&target=0:198');await page.click('#edit');
+  const study=page.locator('#layer-study');await study.locator('summary').click();
+  await study.getByRole('checkbox').click();await study.getByText('Clear',{exact:true}).click();
+  await expect(study.getByRole('alert')).toContainText('Export before closing');
+  await Promise.all([page.waitForEvent('download'),study.getByText('Download oriented 3MF').click()]);
 });
 
 test('removable ribs match the preview and only the supported export',async({page},info)=>{

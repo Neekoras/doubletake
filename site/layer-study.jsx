@@ -8,6 +8,25 @@ import { ChevronLeft, ChevronRight, Download, Maximize2, Undo2, ZoomIn, ZoomOut 
 import { supportPath } from './supports.mjs';
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 
+// Bump when pose or candidate ordering changes. Store only indices into a
+// freshly validated plan, never coordinates from browser storage.
+const layoutKey='doubletake.supports.v1';
+function loadLayouts() {
+  try {
+    const list=JSON.parse(sessionStorage.getItem(layoutKey));
+    if (Array.isArray(list)) return list.filter(item=>typeof item?.key==='string');
+  } catch { /* Storage may be disabled. */ }
+  return [];
+}
+function saveLayout(layout) {
+  if (!layout.key) return false;
+  try {
+    const others=loadLayouts().filter(item=>item.key!==layout.key);
+    sessionStorage.setItem(layoutKey,JSON.stringify([layout,...others.slice(0,5)]));
+    return true;
+  } catch { return false; }
+}
+
 export function LayerStudy(props) {
   const [open,setOpen]=useState(false);
   return <details id="layer-study" onToggle={event=>setOpen(event.currentTarget.open)}>
@@ -110,6 +129,7 @@ function LayerView({pose,layer,setLayer,height,current,supported,editor,expanded
       <span>Model</span>
       {supported && <span>{!current?'Planning supports…':current.limited?'Too complex · use slicer supports':editing?`${visible.length} of ${selected.size} ribs on this layer`:pose.overhang?'No reachable ribs · check slicer supports':'No steep overhangs found'}</span>}
     </div>
+    {editing && selected.size>0 && <p className="rib-hint">Solid ribs · {editor.grams.toFixed(2)} g · ${editor.cost.toFixed(2)}</p>}
     {pose.layers>1 && <div className="layer-scrub">
       <Button variant="ghost" size="icon" aria-label="Previous layer" disabled={layer===1} onClick={()=>setLayer(layer-1)}><ChevronLeft/></Button>
       <Slider min={1} max={pose.layers} step={1} value={layer} onValueChange={setLayer} thumbProps={{'aria-label':'Preview layer'}}/>
@@ -127,6 +147,7 @@ function Study({model,factor,profile,mediaCurrent}) {
   const [saving,setSaving]=useState(false);
   const [supported,setSupported]=useState(false);
   const [plans,setPlans]=useState({});
+  const [stored,setStored]=useState(true);
   const [mode,setMode]=useState(null);
   const [index,choose]=useState(0);
   const [layer,setLayer]=useState(1);
@@ -148,10 +169,23 @@ function Study({model,factor,profile,mediaCurrent}) {
       worker.onmessage=({data})=>{
         if (connection.current!==session) return;
         if (data.error) return fail();
-        if (data.options) setResult({job,...data});
+        if (data.options) {
+          const key=data.mesh && JSON.stringify([data.mesh,profile]);
+          const saved=key && loadLayouts().find(item=>item.key===key);
+          session.layout={key,poses:{...saved?.poses}};
+          if (Number.isInteger(saved?.index) && data.options[saved.index]) {
+            choose(saved.index);
+            setSupported(saved.enabled===true);
+          }
+          setStored(true);
+          setResult({job,...data});
+        }
         else if (data.plan) {
           const automatic=new Set(Array.from({length:data.plan.automatic},(_,i)=>i));
-          setPlans(prev=>({...prev,[data.index]:{...data.plan,automatic,history:[automatic]}}));
+          const ids=session.layout.poses[data.index];
+          const history=[automatic];
+          if (Array.isArray(ids) && ids.length<=data.plan.ribs.length && ids.every(i=>Number.isInteger(i) && i>=0 && i<data.plan.ribs.length) && new Set(ids).size===ids.length) history.push(new Set(ids));
+          setPlans(prev=>({...prev,[data.index]:{...data.plan,automatic,history}}));
         } else if (data.file) {
           if (data.id!==session.exportId) return;
           setSaving(false);
@@ -185,13 +219,27 @@ function Study({model,factor,profile,mediaCurrent}) {
   const selected=plan?.history.at(-1)??new Set();
   const hasRibs=selected.size>0;
   function cancel() { connection.current.exportId++;setSaving(false); }
-  function select(value) { cancel();choose(Number(value));setLayer(1);setMode(null); }
+  function remember(index,enabled) {
+    const layout=connection.current.layout;
+    layout.index=index;layout.enabled=enabled;
+    setStored(saveLayout(layout));
+  }
+  function select(value) { cancel();choose(Number(value));remember(Number(value),supported);setLayer(1);setMode(null); }
   function change(next) {
     cancel();
     const history=next?[...plan.history.slice(-19),next]:plan.history.slice(0,-1);
+    const poses=connection.current.layout.poses;
+    if (history.at(-1)===plan.automatic) delete poses[index];
+    else poses[index]=[...history.at(-1)];
+    remember(index,supported);
     setPlans(prev=>({...prev,[index]:{...plan,history}}));
   }
-  const editor={mode,setMode,selected,ribs:plan?.ribs??[],change,undo:()=>change(),canUndo:plan?.history.length>1,automatic:plan?.automatic};
+  let grams=0;
+  for (const i of selected) {
+    const {w,d,h}=plan.ribs[i];
+    grams+=w*d*h*profile.density/1000;
+  }
+  const editor={mode,setMode,selected,ribs:plan?.ribs??[],change,undo:()=>change(),canUndo:plan?.history.length>1,automatic:plan?.automatic,grams,cost:grams*profile.price/1000};
   return <div className="grid min-w-0 gap-2 pb-3 text-sm tabular-nums">
     <ProfileSelect name="orientation" label="Print orientation" value={String(index)} onChange={select}
       items={options.map((p,i)=>({value:String(i),label:p.label+(i===best?' · suggested':'')}))}/>
@@ -201,7 +249,7 @@ function Study({model,factor,profile,mediaCurrent}) {
     {pose.fit==='oversize' && best>=0 && <p className="text-[var(--floating)]">This orientation is too large for the bed.</p>}
     <Field orientation="horizontal">
       <FieldLabel className="min-h-10 grow" htmlFor="auto-supports">Removable supports</FieldLabel>
-      <Checkbox id="auto-supports" aria-label="Automatic removable supports" checked={supported} onCheckedChange={value=>{cancel();setMode(null);setSupported(value);}}/>
+      <Checkbox id="auto-supports" aria-label="Automatic removable supports" checked={supported} onCheckedChange={value=>{cancel();setMode(null);setSupported(value);remember(index,value);}}/>
     </Field>
     <LayerView {...{pose,layer,setLayer,height,current,supported,editor}}/>
     <FieldDescription className="flex flex-wrap justify-between gap-x-2 text-xs">
@@ -215,7 +263,7 @@ function Study({model,factor,profile,mediaCurrent}) {
         setSaving(true);session.worker.postMessage({save:true,index,supported:hasRibs,selected:[...selected],id:++session.exportId});
       }}><Download data-icon="inline-start"/>{hasRibs?'Download supported 3MF':'Download oriented 3MF'}</Button>}
     <FieldDescription>{hasRibs?'Bed-only supports. Check bridges and fragile ribs in your slicer.':'Standard downloads stay upright and omit ribs.'}</FieldDescription>
-    {plan && selected!==plan.automatic && <FieldDescription>Export before closing the preview or changing the size, model or printer. These edits are temporary.</FieldDescription>}
+    {!stored ? <FieldDescription role="alert">Can’t save this layout in the tab. Export before closing the preview.</FieldDescription> : plan && selected!==plan.automatic && <FieldDescription>Layout saved in this tab for this model, size and printer.</FieldDescription>}
     <details className="layer-notes">
       <summary>Orientation &amp; print notes</summary>
       <dl className="print-stats">
