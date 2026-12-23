@@ -1,0 +1,44 @@
+.ink-disclosures {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 12px;
+}
+
+.ink-disclosures > details[open] {
+  flex-basis: 100%;
+}
+
+.ink-advanced-controls {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  padding-block: 3px 6px;
+}
+
+.ink-advanced-controls p {
+  max-width: 38ch;
+  line-height: 1.35;
+}
+
+.ink-dialog .ink-advanced-controls button {
+  min-height: 44px;
+}
+
+.ink-paper[data-snap=true] {
+  background: var(--controls);
+}
+
+.ink-paper[data-snap=true] canvas[data-tool] {
+  position: relative;
+}
+
+.ink-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transform-origin: top left;
+  transform: var(--photo-view, none);
+  background-image: linear-gradient(to right, var(--line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--line) 1px, transparent 1px);
+  background-size: var(--ink-grid-step) var(--ink-grid-step);
+}

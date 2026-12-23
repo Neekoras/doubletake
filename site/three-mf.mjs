@@ -1,7 +1,7 @@
 import { strToU8, Zip, ZipDeflate } from 'fflate';
 
 // Use the STL's actual Float32, bed-oriented coordinates, including Pixel relief.
-export function threeMF(bytes) {
+export function threeMF(bytes, orient) {
   const stl=new DataView(bytes), ids=new Map();
   const count=stl.getUint32(80,true);
   if (!count || bytes.byteLength!==84+50*count) throw Error('Invalid mesh');
@@ -37,7 +37,8 @@ export function threeMF(bytes) {
       const key=point.join(',');
       if (!ids.has(key)) {
         ids.set(key,ids.size);
-        write(`<vertex x="${point[0]}" y="${point[1]}" z="${point[2]}"/>`);
+        const [x,y,z]=orient ? orient(point) : point;
+        write(`<vertex x="${x}" y="${y}" z="${z}"/>`);
       }
       faces[3*i+j]=ids.get(key);
     }

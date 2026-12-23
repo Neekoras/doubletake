@@ -113,10 +113,48 @@ function shareURL() {
   return url;
 }
 // Update before the next animation frame so Copy sees even a just-typed edit.
-let snapshot;
+let snapshot, pendingExport;
 function currentShare() { return snapshot; }
-function trackShare(url) {
-  if (snapshot?.url !== url) snapshot = { url };
+function trackShare(url,action) {
+  if (snapshot?.url === url) return;
+  snapshot = { url };
+  if (!pendingExport) return;
+  // Address normalization can reorder the same parameters on refresh.
+  const key=exportKey(url);
+  if (key===pendingExport.key) return;
+  // A text edit can implicitly clear letter offsets or posts. The already
+  // named print snapshot still belongs to the originally requested words.
+  if (action==='camera' || ((action==='text' || action==='appearance') && pendingExport.kind!=='proof sheet')) {
+    pendingExport.key=key;
+    return;
+  }
+  pendingExport.controller.abort();
+}
+
+function exportKey(url) {
+  if (!url) return null;
+  const {searchParams,hash}=new URL(url);
+  searchParams.sort();
+  return searchParams.toString()+hash;
+}
+
+async function prepareExport(kind,controller,onName) {
+  requireFinishedModel();
+  const job={controller,kind,key:exportKey(snapshot.url)};
+  pendingExport=job;
+  try {
+    if (kind==='proof sheet') {
+      // Canvas encoding cannot be interrupted, but it need not hold the UI lock.
+      const canceled=new Promise((_,reject)=>{
+        controller.signal.onabort=()=>reject(controller.signal.reason);
+      });
+      await Promise.race([downloadSheet(controller.signal),canceled]);
+    }
+    else await download(kind,controller.signal,onName);
+  } finally {
+    controller.signal.onabort=null;
+    if (pendingExport===job) pendingExport=null;
+  }
 }
 function setArt(i, item) {
   customize();
@@ -239,11 +277,11 @@ function saveProject() {
   autosave(capture());
 }
 
-function saveSettings() {
+function saveSettings(action) {
   saveProject();
   if (invalidLink) return;
   const url = shareURL();
-  trackShare(postPreview || pendingPosts!==null || !recipeReady() ? null : url.href);
+  trackShare(postPreview || pendingPosts!==null || !recipeReady() ? null : url.href,action);
   writeAddress(url);
 }
 
@@ -388,7 +426,7 @@ function refreshEditor() {
   const canRestore=()=>revision===atRevision && editNumber===atEdit && !postPreview &&
     pendingPosts===null && !document.querySelector('[role="dialog"]');
   const { parts, floating, removed, bridges, hasBase } = preparedPrint;
-  if (inspecting && parts && !settings.smooth) preparedPrint.dimensions ??= measurePrint(preparedPrint.model);
+  if (parts && !settings.smooth && preparedPrint.model?.cubes?.length) preparedPrint.dimensions ??= measurePrint(preparedPrint.model);
   const available = { repair: printAnalysis.removableParts, bridge: printAnalysis.floatingParts, base: printAnalysis.groundedParts >= 2 };
   const notes = [];
   const {factor,unsafeScale} = printSize(model,settings);
@@ -409,17 +447,20 @@ function refreshEditor() {
     else if (parts===1 && !floating) notes.push('One connected part. Check adhesion and supports in your slicer.');
   }
   trackShare(invalidLink || !recipeReady() || postPreview || pendingPosts !== null || (posts && smoothing) ? null : shareURL().href);
+  const finished=finishedModel();
   showWorkbench({
+    finished,
+    mediaCurrent:()=>finished && finished===finishedModel() && atEdit===editNumber && atRevision===revision,
     capture:snapshot.url ? capture : null, restore:(design,id)=>canRestore() && openProject(design,id),
-    dimensions: inspecting ? preparedPrint.dimensions : null,
-    settings: { ...settings }, linked, revision, update, example, inspect, download, downloadSheet, downloadLoop,
+    dimensions: preparedPrint.dimensions,
+    settings: { ...settings }, linked, revision, update, example, inspect, download:prepareExport, downloadLoop,
     drafts, exampleName, projectKey, customized, returnToWork:savedWork && returnToWork,
     restoredCheckpoint:savedWork && !savedWork.settings,
     returnBlocked:savedWork?.blocked==='editor',
     art: [...art], setArt, warning, url: snapshot.url, snapshot, currentShare,
     conflicts, applyFixes, addressStale,
     print: { parts, floating, notes: notes.join(' '), available, open: inspecting, smoothing,
-      sample: inspecting && !warning && !smoothing && !postPreview && hasSolid() ? model : null,
+      sample: inspecting ? finished : null,
       factor, unsafeScale:!smoothing && unsafeScale, nearestScale,
       optimize: !posts && settings.smooth && canRestore() ? changes=>{
         if (!canRestore() || smoothing || modelFrame || posts) return;
@@ -465,7 +506,11 @@ function refreshModel() {
 function queueModelRefresh() {
   // Invalidate now: the worker can reply before the next animation frame.
   if (smoothJob) cancelSmooth();
-  if (!modelFrame) modelFrame = requestAnimationFrame(refreshModel);
+  if (!modelFrame) {
+    modelFrame = requestAnimationFrame(refreshModel);
+    // Invalidate media now, even if a recorder finishes before that frame.
+    refreshEditor();
+  }
 }
 
 function update(key, value, reason) {
@@ -499,7 +544,7 @@ function update(key, value, reason) {
     if (linked && (key === 'font1' || key === 'font2')) settings.font1 = settings.font2 = value;
   }
   customize();
-  saveSettings();
+  saveSettings(appearance?'appearance':key.startsWith('message')?'text':undefined);
   if (key === 'printScale' || key==='target') return refreshEditor();
   if (appearance) {
     refreshColor();
@@ -765,7 +810,7 @@ function rotate(value) {
 function setCycling(enabled) {
   cancelMotion();
   settings.isCycling = enabled;
-  saveSettings();
+  saveSettings('camera');
   refreshEditor();
   requestRender();
   if (settings.isCycling) cycle();
@@ -836,9 +881,13 @@ document.addEventListener('keydown', event => {
   }
 });
 
+function finishedModel() {
+  return !warning && !modelFrame && !smoothing && !postPreview && pendingPosts===null && recipeReady() && hasSolid() ? model : null;
+}
+
 function requireFinishedModel() {
   if (modelFrame) refreshModel();
-  if (smoothing || postPreview || !hasSolid() || warning) throw new Error('Incomplete sculpture');
+  if (!finishedModel()) throw new Error('Incomplete sculpture');
 }
 
 async function downloadLoop() {
@@ -848,11 +897,13 @@ async function downloadLoop() {
   saveMedia(await turntable(specimen,finish),'doubletake-reveal.gif');
 }
 
-async function downloadSheet() {
-  requireFinishedModel();
+async function downloadSheet(signal) {
   const specimen = {model, labels:[...displayedWords], color:settings.color, finish:{...settings}, scale:printSize(model,settings).factor};
   const {proofSheet} = await import('./sheet.mjs');
-  saveMedia(await proofSheet(specimen),'doubletake-proof-sheet.png');
+  signal.throwIfAborted();
+  const blob=await proofSheet(specimen);
+  signal.throwIfAborted();
+  saveMedia(blob,'doubletake-proof-sheet.png');
 }
 
 function saveMedia(blob,filename) {
@@ -867,15 +918,16 @@ function saveMedia(blob,filename) {
   }
 }
 
-async function download(format='STL') {
-  requireFinishedModel();
+async function download(format,signal,onName) {
   const {unsafeScale,factor}=printSize(model,settings);
   if (unsafeScale) throw new Error('Unsafe STL scale');
   const filename = [reading(0), reading(1)].join('_').toLowerCase().replaceAll(' ', '-');
+  onName(`${filename}.${format.toLowerCase()}`);
   const worker = new Worker(new URL('./export-worker.mjs', import.meta.url), { type: 'module' });
   let timeout;
   try {
     const bytes = await new Promise((resolve, reject) => {
+      signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
       // A terminated or unresponsive worker may never send an error event.
       timeout = setTimeout(() => reject(new Error('STL export timed out')), 90000);
       worker.onmessage = event => resolve(event.data);
@@ -886,6 +938,7 @@ async function download(format='STL') {
       };
       worker.postMessage({ ...model, factor, format });
     });
+    signal.throwIfAborted();
     // Binary STL: 80-byte header, little-endian count, 50 bytes per triangle.
     if (!(bytes instanceof ArrayBuffer) || bytes.byteLength < 134 ||
         (format==='3MF' ? new DataView(bytes).getUint32(0)!==0x504b0304 : bytes.byteLength !== 84 + 50 * new DataView(bytes).getUint32(80, true))) {

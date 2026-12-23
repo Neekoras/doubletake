@@ -1,7 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
 import { Copy, Download, RotateCcw } from 'lucide-react';
 import { Pad, Proof } from './pad.jsx';
+import { CustomFont } from './custom-font.jsx';
+import { ARPreview } from './ar.jsx';
+import { Printer,usePrinter } from './printer.jsx';
+import { Preflight } from './preflight.jsx';
+import { LayerStudy } from './layer-study.jsx';
+import { Video } from './video.jsx';
 import { Product,ExactSize,Optimize } from './making.jsx';
 import { Library, SaveStatus } from './library.jsx';
 import { examples } from './examples.mjs';
@@ -18,6 +25,7 @@ import { fonts } from './alphabet.mjs';
 import { cleanMessage, messageLimit, spacingLimit, printScales, finishes } from './settings.mjs';
 
 const typefaces = Object.entries(fonts).map(([value, label]) => ({ value, label }));
+typefaces.push({value:'upload',label:'Upload font…'});
 
 function Transport({ degrees, label, cycling, rotate, setCycling }) {
   return <>
@@ -33,6 +41,7 @@ function Transport({ degrees, label, cycling, rotate, setCycling }) {
 function Reading({ index, name, settings, revision, update, art, setArt, drafts, exampleName, projectKey }) {
   const active = art[index - 1];
   const [editing, setEditing] = useState(false);
+  const [custom,setCustom]=useState(false);
   const cache = drafts[index-1];
   useEffect(() => {
     if (active) cache.artwork = active;
@@ -74,7 +83,7 @@ function Reading({ index, name, settings, revision, update, art, setArt, drafts,
     </Field>
     <Field>
       <FieldLabel id={`${font}-label`} htmlFor={font}>{name} font</FieldLabel>
-      <Select items={typefaces} value={settings[font]} onValueChange={value => update(font, value)}>
+      <Select items={typefaces} value={settings[font]} onValueChange={value => value==='upload'?setCustom(true):update(font, value)}>
         <SelectTrigger id={font} aria-labelledby={`${font}-label`}><SelectValue /></SelectTrigger>
         <SelectContent alignItemWithTrigger={false}>
           <SelectGroup>{typefaces.map(({ label, value }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectGroup>
@@ -82,7 +91,8 @@ function Reading({ index, name, settings, revision, update, art, setArt, drafts,
       </Select>
     </Field>
     </>}
-    {editing && <Pad {...{ name, initial, apply }} draftKey={[projectKey,exampleName,name].filter(Boolean).join(':')} close={() => setEditing(false)} />}
+    {custom && <CustomFont name={name} message={settings[message]} close={()=>setCustom(false)} edit={item=>{setCustom(false);setEditing(item);}}/>}
+    {editing && <Pad name={name} initial={editing===true?initial:editing} apply={apply} draftKey={[projectKey,exampleName,name].filter(Boolean).join(':')} close={() => setEditing(false)} />}
   </FieldGroup>;
 }
 
@@ -154,7 +164,14 @@ function Finish({ settings, update, art }) {
 }
 
 const scaleOptions = printScales.map(value => ({ value, label: `${value}%` }));
-const belowReference = mm => mm < 0.4 - 1e-8;
+const nozzleKey='doubletake:nozzle';
+function savedNozzle() {
+  try {
+    const value=Number(localStorage.getItem(nozzleKey));
+    if (value>=0.1 && value<=2) return value;
+  } catch { /* Storage is optional. */ }
+  return 0.4;
+}
 
 function PostProof({model,axis,label,selected}) {
   const width = model.edges[axis*2][1], height = model.edges[1][1];
@@ -170,32 +187,52 @@ function PostProof({model,axis,label,selected}) {
   </figure>;
 }
 
-function PrintAdvice({model,factor}) {
+function useSections(model) {
   const [report,set]=useState(null);
   useEffect(()=>{
-    let worker;
-    const fail=()=>set({model,error:true});
+    if (!model) return;
+    let worker,closed=false;
+    const finish=data=>{
+      if (closed) return;
+      closed=true;
+      worker?.terminate();
+      set({model,...data});
+    };
+    const fail=()=>finish({error:true});
     try {
       worker=new Worker(new URL('./section-worker.mjs',import.meta.url),{type:'module'});
-      worker.onmessage=({data})=>{set({model,...data});worker.terminate();};
+      worker.onmessage=({data})=>finish(data);
       worker.onerror=worker.onmessageerror=fail;
       worker.postMessage(model);
     } catch { fail(); }
-    return ()=>worker?.terminate();
+    return ()=>{closed=true;worker?.terminate();};
   },[model]);
-  if(report?.model!==model) return <FieldDescription>Sampling cross-sections…</FieldDescription>;
+  return report?.model===model ? report : null;
+}
+
+function PrintAdvice({report,factor,nozzle}) {
+  if(!report) return <FieldDescription>Sampling cross-sections…</FieldDescription>;
   if(report.error || report.thin==null) return <FieldDescription>Sampling unavailable. Inspect the layer preview in your slicer.</FieldDescription>;
   const thin=report.thin*factor, neck=report.neck, area=report.overhang*factor**2;
   return <div className="grid gap-2 py-2 text-sm" id="print-advice">
     <strong>Layer preview estimates</strong>
-    <p>Thin sections · {thin.toFixed(2)} mm. {thin<.8?'Below two 0.4 mm lines. Try heavier strokes or a larger scale.':'Check isolated fine edges in the slicer.'}</p>
+    <p>Thin sections · {thin.toFixed(2)} mm. {thin<2*nozzle?`Below two ${nozzle} mm lines. Try heavier strokes or a larger scale.`:'Check isolated fine edges in the slicer.'}</p>
     {neck && <p>Possible weak connection · {(neck.area*factor**2).toFixed(2)} mm² at {(neck.height*factor).toFixed(1)} mm up. Inspect this layer and thicken the join.</p>}
     {area>.1 && <p>Steep overhangs · {area.toFixed(1)} mm² projected. Check bridges and supports under these faces.</p>}
     <FieldDescription>Sampled widths and horizontal sections can miss small features. Downward faces beyond 45° may need support. Verify in your slicer.</FieldDescription>
   </div>;
 }
 
-function PrintCheck({ settings, update, print, inspect, dimensions,art,revision,url }) {
+function PrintCheck({ settings, update, print, inspect, dimensions,art,revision,url,finished,mediaCurrent }) {
+  const [nozzle,setNozzle]=useState(savedNozzle);
+  const belowReference=mm=>mm<nozzle-1e-8;
+  function onNozzle(value) {
+    setNozzle(value);
+    try { localStorage.setItem(nozzleKey,String(value)); } catch { /* Keep this session usable. */ }
+  }
+  const printer=usePrinter(nozzle,onNozzle);
+  const report=useSections(settings.smooth?finished:print.sample);
+  const [inches,setInches]=useState(false);
   const focusPost = useRef(false);
   const postAction = useRef(null);
   useLayoutEffect(()=>{
@@ -214,7 +251,7 @@ function PrintCheck({ settings, update, print, inspect, dimensions,art,revision,
   const { parts, floating, notes, available, open } = print;
   const atLimit = print.islands?.filter(p=>p.attached).length>=12;
   const summary = floating ? `${floating} floating` : parts ? `${parts} ${parts === 1 ? 'part' : 'parts'}` : '';
-  return <details id="print-check" open={open} onToggle={event => inspect(event.currentTarget.open)}>
+  return <><details id="print-check" open={open} onToggle={event => inspect(event.currentTarget.open)}>
     <summary>Print Check <span id="print-summary" data-floating={floating || undefined}>{summary}</span></summary>
     {print.invalidPosts && <Button variant="outline" onClick={()=>update('clear-posts')}>Remove unmatched posts</Button>}
     {settings.smooth && !print.preview && <Product settings={settings} update={update} factor={factor}/>}
@@ -225,7 +262,7 @@ function PrintCheck({ settings, update, print, inspect, dimensions,art,revision,
         {print.bounds && <div className="col-span-2"><dt>Width × depth × height</dt><dd id="print-bounds">{print.bounds.map(n=>(n*factor).toFixed(2)).join(' × ')} mm</dd></div>}
         {dimensions && <>
           <div><dt>Bed contact</dt><dd id="bed-contact">{(dimensions.contact * factor ** 2).toFixed(2)} mm²</dd></div>
-          <div><dt>Narrowest XY run</dt><dd id="xy-run">{narrow && run.toFixed(3) === '0.400' ? '<0.400' : run.toFixed(3)} mm</dd></div>
+          <div><dt>Narrowest XY run</dt><dd id="xy-run">{narrow && run.toFixed(3)===nozzle.toFixed(3) ? `<${nozzle.toFixed(3)}` : run.toFixed(3)} mm</dd></div>
           <div className="col-span-2"><dt>Width × depth × height</dt><dd id="print-bounds">{dimensions.bounds.map(n => (n * factor).toFixed(2)).join(' × ')} mm</dd></div>
         </>}
       </dl>
@@ -257,27 +294,47 @@ function PrintCheck({ settings, update, print, inspect, dimensions,art,revision,
           <Check key={id} id={id} checked={settings[id]} disabled={!settings[id] && !available[id]} update={update}>{text}</Check>)}
       </FieldSet>}
       <Field className="mb-3">
-        <FieldLabel id="scale-label" htmlFor="print-scale">STL scale</FieldLabel>
+        <FieldLabel id="scale-label" htmlFor="print-scale">Print and preview scale</FieldLabel>
         <Select items={scaleOptions} value={settings.target?null:settings.printScale} onValueChange={value => update('printScale', value)}>
           <SelectTrigger id="print-scale" aria-labelledby="scale-label"><SelectValue placeholder="Custom size" /></SelectTrigger>
           <SelectContent alignItemWithTrigger={false}><SelectGroup>{scaleOptions.map(({value,label}) =>
             <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectGroup></SelectContent>
         </Select>
       </Field>
-      {(print.bounds || dimensions) && <ExactSize key={`${revision}:${settings.target}`} settings={settings} update={update} bounds={print.bounds??dimensions.bounds} factor={factor}/>}
+      {(print.bounds || dimensions) && <ExactSize key={`${revision}:${settings.target}`} settings={settings} update={update} bounds={print.bounds??dimensions.bounds} factor={factor} inches={inches} setInches={setInches}/>}
+      {settings.target && print.unsafeScale && print.nearestScale && print.bounds && <div className="grid gap-1 pb-3">
+        <FieldDescription>Resetting to {print.nearestScale}% removes the lock and changes {['width','depth','height'][settings.target[0]]} to {(print.bounds[settings.target[0]]*print.nearestScale/100).toFixed(2)} mm.</FieldDescription>
+        <Button variant="outline" onClick={()=>update('printScale',print.nearestScale)}>Use {print.nearestScale}% instead</Button>
+      </div>}
       {print.sample && print.optimize && <Optimize key={`${revision}:${url}`} settings={settings} art={art} apply={print.optimize}/>}
       {dimensions?.starts > 0 && <FieldDescription id="print-starts">
         {dimensions.starts === 1 ? '1 region starts' : `${dimensions.starts} regions start`} above the bed with no material directly below in the model grid. Check these areas for supports in your slicer.
       </FieldDescription>}
       {narrow && <FieldDescription id="scale-hint">
-        Some details are narrower than a 0.4 mm nozzle. {suggestion
+        Some details are narrower than a {nozzle} mm nozzle. {suggestion
           ? `At ${suggestion}%, the narrowest XY run is ${(dimensions.narrowest * suggestion / 100).toFixed(3)} mm. Check bed fit and the layer preview.`
-          : 'Even at 500%, the narrowest XY run is below 0.4 mm. Try thicker strokes or simpler shapes.'}
+          : `Even at 500%, the narrowest XY run is below ${nozzle} mm. Try thicker strokes or simpler shapes.`}
       </FieldDescription>}
-      {print.sample && <PrintAdvice model={print.sample} factor={factor}/>}
+      {print.sample && !print.unsafeScale && <LayerStudy model={print.sample} factor={factor} profile={printer.profile} mediaCurrent={mediaCurrent}/>}
+      {print.sample && <PrintAdvice report={report} factor={factor} nozzle={nozzle}/>}
+      {print.sample && <Printer model={print.sample} factor={factor} printer={printer} unsafe={print.unsafeScale}/>}
       <FieldDescription>{settings.smooth ? 'Exact grid runs and grid repairs are available in Pixel mode.' : 'Bed contact measures the STL footprint. Check adhesion, overhangs and supports in your slicer.'}</FieldDescription>
     </div> : <p id="print-empty">Enter both messages to check the print.</p>}
-  </details>;
+  </details>
+  {finished && <Preflight {...{printer,print,factor,update,dimensions,finished}} report={settings.smooth?report:null} lock={print.unsafeScale?settings.target:null} bounds={print.bounds??dimensions.bounds}
+    editPrinter={()=>{
+      inspect(true);
+      requestAnimationFrame(()=>{
+        const panel=document.querySelector('#printer details');
+        if (panel) panel.open=true;
+        document.getElementById('printer-profile')?.focus();
+      });
+    }}
+    editSize={()=>{
+      inspect(true);
+      requestAnimationFrame(()=>document.getElementById('millimeters')?.focus());
+    }}/>}
+  </>;
 }
 
 function viewSculpture() {
@@ -287,10 +344,12 @@ function viewSculpture() {
   stage.scrollIntoView({ block: 'nearest', behavior: 'instant' });
 }
 
-function Actions({ snapshot, currentShare, download, downloadSheet, downloadLoop, canExport, unsafeScale }) {
+function Actions({ snapshot, currentShare, download, downloadLoop, canExport, unsafeScale, mediaCurrent, children }) {
   const [copy, setCopy] = useState(null);
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [fileName,setFileName]=useState('');
+  const pending=useRef(null);
   // Snapshot identity changes even when two edits restore the same URL.
   const latest = useRef(0);
   const { url } = snapshot;
@@ -309,16 +368,25 @@ function Actions({ snapshot, currentShare, download, downloadSheet, downloadLoop
     if (latest.current === request && currentShare() === target) setCopy({snapshot:target, ok});
   }
   async function save(kind='STL') {
+    if (pending.current) return;
+    const controller=new AbortController();
+    pending.current=controller;
     const target = currentShare();
     setBusy(kind);
+    setFileName('');
     setResult(null);
     try {
-      await (kind==='proof sheet' ? downloadSheet() : kind==='GIF' ? downloadLoop() : download(kind));
+      await (kind==='GIF' ? downloadLoop() : download(kind,controller,setFileName));
       if (currentShare() === target) setResult({snapshot:target, message:kind==='proof sheet'?'Proof sheet ready.':`${kind} ready.`});
-    } catch {
+    } catch (error) {
       const active = currentShare();
+      if (error?.name==='AbortError') {
+        setResult({snapshot:active,message:`${kind} export canceled.`});
+        return;
+      }
       setResult({snapshot:active, message:active === target ? `Could not create the ${kind}. Try again.` : `The earlier ${kind} export failed.`});
     } finally {
+      pending.current=null;
       setBusy(false);
     }
   }
@@ -328,8 +396,17 @@ function Actions({ snapshot, currentShare, download, downloadSheet, downloadLoop
       <Button id="export" disabled={!!busy || !canExport || !!unsafeScale} onClick={()=>save()}><Download data-icon="inline-start" />Download STL</Button>
     </div>
     <Button id="three-mf" className="mt-2 w-full" variant="outline" disabled={!!busy || !canExport || !!unsafeScale} onClick={()=>save('3MF')}><Download/>Download 3MF</Button>
+    {busy && fileName && <p role="status" className="mt-2 text-sm [overflow-wrap:anywhere]">Exporting <strong>{fileName}</strong> as it was when you started.</p>}
+    {busy && busy!=='GIF' && <Button className="mt-2 w-full" variant="outline" onClick={()=>pending.current?.abort()}>Cancel {busy} export</Button>}
     <Button id="proof-sheet" className="mt-2 w-full" variant="outline" disabled={!!busy || !canExport} onClick={()=>save('proof sheet')}><Download/>Download proof sheet · PNG</Button>
-    <Button id="gif" className="mt-2 w-full" variant="outline" disabled={!!busy || !canExport} onClick={()=>save('GIF')}><Download/>Download reveal · GIF</Button>
+    <div className="contents" onClickCapture={event=>{
+      // A text edit queues geometry for the next frame. Recheck before a
+      // gesture starts an export or an immersive session on the old model.
+      if (event.target.closest('#ar-start,#ar-download,#download-video') && !mediaCurrent()) event.stopPropagation();
+    }}>
+      <Button id="gif" className="mt-2 w-full" variant="outline" disabled={!!busy || !canExport} onClick={()=>save('GIF')}><Download/>Download reveal · GIF</Button>
+      {children}
+    </div>
     <p id="status" role="status">{[status, busy ? `Preparing ${busy}…` : message].filter(Boolean).join(' ')}</p>
     <Button id="view-sculpture" variant="ghost" onClick={viewSculpture} aria-controls="stage">
       View sculpture
@@ -391,11 +468,14 @@ function Workbench(props) {
     <PrintCheck {...props} />
     <Separator />
     {props.addressStale && <FieldDescription role="status">The address bar is out of date. Use Copy link to save your changes before reloading.</FieldDescription>}
-    {print.unsafeScale && <div role="alert" className="art-warning">
-      The STL loses detail at {settings.target?`${settings.target.slice(2)} mm`:`${settings.printScale}%`}. {print.nearestScale ?
+    {print.unsafeScale && !settings.target && <div role="alert" className="art-warning">
+      The STL loses detail at {settings.printScale}%. {print.nearestScale ?
         <Button variant="outline" onClick={()=>update('printScale',print.nearestScale)}>Use {print.nearestScale}% instead</Button> : 'Try a base, adjust the shape or choose Pixel.'}
     </div>}
-    <Actions snapshot={props.snapshot} currentShare={props.currentShare} download={download} downloadSheet={props.downloadSheet} downloadLoop={props.downloadLoop} unsafeScale={print.unsafeScale} canExport={!props.warning && !print.preview && print.parts > 0} />
+    <Actions mediaCurrent={props.mediaCurrent} snapshot={props.snapshot} currentShare={props.currentShare} download={download} downloadLoop={props.downloadLoop} unsafeScale={print.unsafeScale} canExport={!!props.finished}>
+      <Video model={props.finished} finish={settings}/>
+      <ARPreview model={props.finished} factor={print.factor} finish={settings}/>
+    </Actions>
   </>;
 }
 
@@ -403,4 +483,14 @@ function Workbench(props) {
 const cameraRoot = createRoot(document.getElementById('transport'));
 const editorRoot = createRoot(document.getElementById('workbench'));
 export const showTransport = props => cameraRoot.render(<Transport {...props} />);
-export const showWorkbench = props => editorRoot.render(<Workbench {...props} />);
+let previousMedia;
+export function showWorkbench(props) {
+  const {finished,settings:{color,material,lighting,environment}}=props;
+  const media=finished && [finished,color,material,lighting,environment,props.print.factor];
+  const invalidate=previousMedia && previousMedia.some((value,i)=>value!==media?.[i]);
+  previousMedia=media;
+  const render=()=>editorRoot.render(<Workbench {...props} />);
+  // Commit layout-effect cleanup before an already queued recorder callback.
+  if (invalidate) flushSync(render);
+  else render();
+}

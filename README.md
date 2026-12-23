@@ -16,6 +16,18 @@ The gallery opens on **YES / NO** in Grotesk Sans. Select either circular silhou
 
 ## Local projects and finishes
 
+**Video export · HD** records a 720p reveal or orbit locally. Choose a background and 4, 6 or 10 seconds. Keep the tab visible while recording. The browser uses MP4 where available or WebM where supported. Editing the sculpture or its rendered finish cancels the recording. GIF is also available.
+
+In **My projects**, use **Download current project** to move an editable `.doubletake` file to another browser. The file includes applied source photos and hidden artwork, so share a link instead if you only want to send silhouettes. **Import project** opens a new copy. **History** compares saved versions and restores one as a new head. Up to six checkpoints are kept locally, with a 32 MiB limit on archived pixels. History and unfinished strokes are not included in the file.
+
+Open **Advanced** in Artwork for quadratic curves, rectangles, ellipses and grid snapping. Draw on either of two ink layers; apply the drawing to keep both layers in a project. Crop, transforms and Clear affect both. Links, ink PNGs and unfinished tab drafts use the flattened drawing. Photos keep their own editing controls.
+
+In **Print Check**, configure up to three printer profiles in this browser. Nozzle size changes the fine-detail advice. Bed fit checks the current orientation and a quarter turn. Material weight, USD cost and extrusion time use the finished geometry, two walls, three top and bottom layers, your infill, and 40 mm/s. Allow separately for supports, travel, warm-up and waste; confirm in a slicer.
+
+**Actual-size preview** uses the selected print dimensions. On a secure site with immersive WebXR and hit testing, aim at a flat tabletop and tap to place the model. Otherwise download the local GLB in metres for a compatible viewer. Pixel previews omit the tiny clearance cuts used for printing. Use STL or 3MF for fabrication.
+
+Choose **Upload font…** in either font menu for a local TTF or OTF (up to 8 MB). Type your lettering, check the fitted silhouette and choose **Edit as artwork**. Confirm in the drawing pad to use it. The last font remains available to the other view in this tab. Projects preserve editable ink, not the font file or a typesetting layer. Switch to Text to return to your built-in lettering.
+
 **My projects** autosaves edits in this browser using IndexedDB. Open a thumbnail to resume, or rename, duplicate or remove a project. Applied source photos, adjustments and hidden artwork stay on this device. Clearing site data removes them. Shared links reopen fitted shapes only. Opening a link starts a separate session; use My projects to edit the saved original. Examples are temporary: use Save as new project to keep one. Wait for the saved message before leaving.
 
 Use **Original** to adjust reference opacity and trace from blank. **Smooth edges** filters small flecks and pinholes before manual edits. Transform artwork moves, rotates, flips or resizes the ink and photo together, with clipping at the paper boundary. The sculpture fits ink bounds; width adjustments change the proportions.
@@ -66,13 +78,21 @@ If one view has ink at a height where the other is blank, select **Fix height ga
 
 ## Print Check
 
+Beside the downloads, compare the finished width × depth × height with your local printer’s build volume. **Edit size** accepts millimetres or inches (1 in = 25.4 mm); **Set size** applies the displayed millimetre lock. A draft entry does not change downloads. For an oversized design, **Shrink** checks nearby hundredth-millimetre locks on the longest axis against the encoded dimensions and Smooth mesh validation. If none pass, enter a smaller size manually. A suggested quarter turn must be made in your slicer.
+
+**Printer settings → Edge clearance** reserves 11 mm on each side for supports and brims by default. A 220 × 220 mm bed leaves 198 × 198 mm for a centered model, with full build height. Adjust this allowance per printer or set it to 0 for the whole bed. It does not generate supports, change existing sizes, or predict slicer toolpaths. Check your sliced footprint before printing.
+
+**Print Check → Orientation & layer preview** compares six faces of the exported mesh, including a quarter turn when needed. The suggestion ranks fitting poses by projected steep overhangs, contact and build height. Scrub through horizontal sections at your profile’s layer height. Each view samples the middle of a layer, including the final partial layer. These are model contours, not sliced extrusion paths. **Download oriented 3MF** saves only that pose; normal exports and shared links stay upright. Recheck support placement, loose parts and adhesion in your slicer.
+
+STL has no unit metadata: import it in millimetres. 3MF declares millimetres; GLB and tabletop AR use metres. Changing scale cancels a pending STL, 3MF or proof sheet. You can also cancel before saving. Text-only edits can finish a previously requested print file under the original words.
+
 **Set one dimension** locks width, depth or height (1–2000 mm, up to two decimals) and scales the other axes proportionally, including after edits. Choose a scale preset to release the lock. Both STL and 3MF use the same upright millimeter triangles. If rounding collapses Smooth geometry, choose a different size. 3MF is a single model without slicer settings or simulated finishes.
 
 In **Smooth**, choose **Desk sign** for a broad plinth, **Keychain** for a side loop or **Ornament** for a rear loop. Check the scaled hole diameter, connections and both views before printing. Switching to Pixel removes the template. **Optimize for printing** compares a small set of base, stroke weight and spacing changes, favoring safe scaling, fewer floating and separate parts, then sampled thickness up to 0.8 mm. Review the estimates before applying. Remove pinned posts to compare alternatives.
 
 **Artwork** accepts local SVG files up to 1 MB with a viewBox or pixel dimensions. Convert text to paths and use static shapes with presentation attributes and transparent backgrounds. Stylesheets, linked resources and scripts are unsupported. The editor rasterizes the silhouette; projects keep the editable raster and links keep the fitted mask.
 
-Choose **STL scale** to resize a download uniformly, including the clearances and any base. Width, depth and height measure the occupied solid in millimeters. Camera zoom does not affect the file. Shared links remember scale; choosing an example restores 100%. Confirm the result fits your printer in a slicer.
+Choose **Print and preview scale** to resize a download uniformly, including the clearances and any base. Width, depth and height measure the occupied solid in millimeters. Camera zoom does not affect the file. Shared links remember scale; choosing an example restores 100%. For a blocked Smooth lock that fits the bed, the editor checks nearby sizes up to 0.03 mm away on the same axis. Confirm the result in a slicer.
 
 Both styles report connected parts and floating parts and can add a flat base. In **Echo / Quiet**, select the floating fragment in Print Check, preview its post and inspect both silhouettes before keeping it. Posts become permanent material in the STL. You can remove them individually in the studio. A post can change either reading. Use **Grow / Bloom** for Pixel grid repairs.
 
