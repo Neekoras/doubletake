@@ -14,6 +14,16 @@ Select **Reveal both views** to fit the sculpture to the stage, line it up with 
 
 The gallery opens on **YES / NO** in Grotesk Sans. Select either circular silhouette to turn directly to that reading. **Edit sculpture** brings the workbench into view. Choose a font independently for each view, or link the two font controls to use the front font on both and keep later changes in sync. Older settings links without font parameters still use Classic Blocks.
 
+## Local projects and finishes
+
+**My projects** autosaves edits in this browser using IndexedDB. Open a thumbnail to resume, or rename, duplicate or remove a project. Applied source photos, adjustments and hidden artwork stay on this device. Clearing site data removes them. Shared links reopen fitted shapes only. Opening a link starts a separate session; use My projects to edit the saved original. Examples are temporary: use Save as new project to keep one. Wait for the saved message before leaving.
+
+Use **Original** to adjust reference opacity and trace from blank. **Smooth edges** filters small flecks and pinholes before manual edits. Transform artwork moves, rotates, flips or resizes the ink and photo together, with clipping at the paper boundary. The sculpture fits ink bounds; width adjustments change the proportions.
+
+**Finish options** adds heavier strokes and horizontal letter placement after the first character. Condensed Sans and Wide Serif are width variants of existing faces. Message edits reset offsets. Material, lighting and background affect previews and local PNG/GIF renders only. Download reveal produces a looping 480 px GIF.
+
+**Print Check** samples 64 horizontal sections with 80 rays in each direction. Thin sections use the second percentile of axial spans, not minimum wall thickness. The weak join heuristic flags a total area below one third of sections on either side. Overhang area includes bridges; Pixel estimates use pre-relief surfaces with a width allowance. These checks can miss individual features and disconnected parts. Run `node scripts/print-kit.mjs /tmp/doubletake-trial` with a fresh output directory for [physical test samples](PRINT-KIT.md).
+
 ## Drawing and photos
 
 Hold **Alt** (Option on Mac) and scroll vertically over the canvas to zoom at the pointer. While zoomed in, drag with the middle mouse button to pan without switching tools. Ordinary scrolling and browser zoom keep their usual behavior. Use Fit canvas to reset.
@@ -55,6 +65,12 @@ The starting column looks for nearby ink in both views while keeping existing ce
 If one view has ink at a height where the other is blank, select **Fix height gaps**. Place one cell in each highlighted row with the grid or slider. Review the fitted shapes before applying; Undo, Redo and closing the dialog leave the sculpture unchanged until **Apply fixes**. Shared links preserve corrected silhouettes. Editing the original pixels refits that view and replaces its corrections. Matching heights does not guarantee connected parts: use Print Check before exporting.
 
 ## Print Check
+
+**Set one dimension** locks width, depth or height (1–2000 mm, up to two decimals) and scales the other axes proportionally, including after edits. Choose a scale preset to release the lock. Both STL and 3MF use the same upright millimeter triangles. If rounding collapses Smooth geometry, choose a different size. 3MF is a single model without slicer settings or simulated finishes.
+
+In **Smooth**, choose **Desk sign** for a broad plinth, **Keychain** for a side loop or **Ornament** for a rear loop. Check the scaled hole diameter, connections and both views before printing. Switching to Pixel removes the template. **Optimize for printing** compares a small set of base, stroke weight and spacing changes, favoring safe scaling, fewer floating and separate parts, then sampled thickness up to 0.8 mm. Review the estimates before applying. Remove pinned posts to compare alternatives.
+
+**Artwork** accepts local SVG files up to 1 MB with a viewBox or pixel dimensions. Convert text to paths and use static shapes with presentation attributes and transparent backgrounds. Stylesheets, linked resources and scripts are unsupported. The editor rasterizes the silhouette; projects keep the editable raster and links keep the fitted mask.
 
 Choose **STL scale** to resize a download uniformly, including the clearances and any base. Width, depth and height measure the occupied solid in millimeters. Camera zoom does not affect the file. Shared links remember scale; choosing an example restores 100%. Confirm the result fits your printer in a slicer.
 

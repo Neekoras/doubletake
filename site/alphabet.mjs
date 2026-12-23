@@ -39,12 +39,28 @@ export const fonts = Object.freeze({
   editorial: 'Editorial Serif',
   heavy: 'Heavy Sans',
   classic: 'Classic Blocks',
+  condensed: 'Condensed Sans',
+  expanded: 'Wide Serif',
 });
+
+export function face(font) {
+  if (font==='condensed') return {family:'heavy',stretch:.72};
+  if (font==='expanded') return {family:'editorial',stretch:1.28};
+  return {family:font,stretch:1};
+}
+
+// Each letter moves independently between its neighbours. Even opposite
+// nudges leave a positive gap, required by the paired solid construction.
+export function gap(spacing,offsets='',index) {
+  const shift=i=>i ? (Number(offsets[i]) || 0) - (offsets[i] ? 4 : 0) : 0;
+  return 1+spacing/2+(shift(index)-shift(index-1))*.1;
+}
 
 const outlines = Object.fromEntries(Object.entries(fontPatterns).map(([font, patterns]) =>
   [font, Object.fromEntries(Object.entries(patterns).map(([letter, rows]) => [letter, rows.split('/')]))]));
 
 export function fontGrid(font) {
-  const masks = Object.hasOwn(outlines, font) ? outlines[font] : glyphs;
-  return { masks, height: masks === glyphs ? 7 : fontHeight };
+  const {family,stretch}=face(font);
+  const masks = Object.hasOwn(outlines, family) ? outlines[family] : glyphs;
+  return { masks, stretch, height: masks === glyphs ? 7 : fontHeight };
 }

@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Copy, Download, RotateCcw } from 'lucide-react';
 import { Pad, Proof } from './pad.jsx';
+import { Product,ExactSize,Optimize } from './making.jsx';
+import { Library, SaveStatus } from './library.jsx';
 import { examples } from './examples.mjs';
 import { Alignment } from './align.jsx';
 import { Button } from '@/components/ui/button';
@@ -13,7 +15,7 @@ import { Separator } from '@/components/ui/separator';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { fonts } from './alphabet.mjs';
-import { cleanMessage, messageLimit, spacingLimit, printScales } from './settings.mjs';
+import { cleanMessage, messageLimit, spacingLimit, printScales, finishes } from './settings.mjs';
 
 const typefaces = Object.entries(fonts).map(([value, label]) => ({ value, label }));
 
@@ -28,7 +30,7 @@ function Transport({ degrees, label, cycling, rotate, setCycling }) {
   </>;
 }
 
-function Reading({ index, name, settings, revision, update, art, setArt, drafts, exampleName }) {
+function Reading({ index, name, settings, revision, update, art, setArt, drafts, exampleName, projectKey }) {
   const active = art[index - 1];
   const [editing, setEditing] = useState(false);
   const cache = drafts[index-1];
@@ -80,7 +82,7 @@ function Reading({ index, name, settings, revision, update, art, setArt, drafts,
       </Select>
     </Field>
     </>}
-    {editing && <Pad {...{ name, initial, apply }} draftKey={exampleName ? `${exampleName}:${name}` : name} close={() => setEditing(false)} />}
+    {editing && <Pad {...{ name, initial, apply }} draftKey={[projectKey,exampleName,name].filter(Boolean).join(':')} close={() => setEditing(false)} />}
   </FieldGroup>;
 }
 
@@ -91,7 +93,34 @@ function Check({ id, checked, disabled = false, update, children }) {
   </Field>;
 }
 
-function Finish({ settings, update }) {
+function Lettering({settings,index,update}) {
+  const name=index===1?'Front':'Side';
+  const letters=[...settings[`message${index}`]];
+  const key=`offsets${index}`;
+  const offsets=(settings[key] || '').padEnd(letters.length,'4');
+  const [selection,select]=useState(1);
+  const choices=letters.flatMap((letter,i)=>i && letter!==' '?[{value:i,label:`${i+1} · ${letter}`}]:[]);
+  const at=choices.some(c=>c.value===selection)?selection:choices[0]?.value;
+  return <div className="grid gap-2">
+    <Check id={`weight${index}`} checked={!!settings[`weight${index}`]} update={update}>{name} · Heavier strokes</Check>
+    {at && <>
+      <FieldLabel htmlFor={key}>{name} letter position</FieldLabel>
+      <Select items={choices} value={at} onValueChange={select}>
+        <SelectTrigger id={key}><SelectValue /></SelectTrigger>
+        <SelectContent><SelectGroup>{choices.map(({value,label})=><SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectGroup></SelectContent>
+      </Select>
+      <div className="flex items-center gap-3 text-sm">Left
+        <Slider min={0} max={8} value={Number(offsets[at])} thumbProps={{'aria-label':`${name} letter offset`}} onValueChange={value=>{
+          const next=offsets.slice(0,at)+value+offsets.slice(at+1);
+          update(key,next.replace(/4+$/,''));
+        }}/>Right
+        <Button size="sm" variant="ghost" onClick={()=>update(key,'')}>Center all</Button>
+      </div>
+    </>}
+  </div>;
+}
+
+function Finish({ settings, update, art }) {
   const color = useRef(null);
   return <details>
     <summary>Finish options</summary>
@@ -102,6 +131,8 @@ function Finish({ settings, update }) {
           thumbProps={{ 'aria-labelledby': 'spacing-label' }} onValueChange={(value,event) => update('spacing', value, event.reason)}
           onValueCommitted={()=>update('spacing-end')} />
       </Field>
+      {art.map((item,i)=>!item && <Lettering key={i} settings={settings} index={i+1} update={update}/>)}
+      {!art.every(Boolean) && <FieldDescription>The first letter stays fixed. Editing the message resets letter positions.</FieldDescription>}
       <Field orientation="horizontal">
         <FieldLabel htmlFor="color">Color</FieldLabel>
         <Input type="color" id="color" ref={color} value={settings.color ?? '#3257dc'}
@@ -111,6 +142,13 @@ function Finish({ settings, update }) {
           color.current.focus();
         }}><RotateCcw data-icon="inline-start" />Reset color</Button>
       </Field>
+      {Object.entries(finishes).map(([key,values])=><Field key={key} className="gap-1">
+        <FieldLabel htmlFor={key}>{key[0].toUpperCase()+key.slice(1)}</FieldLabel>
+        <Select items={values.map(value=>({label:value,value}))} value={settings[key] ?? values[0]} onValueChange={v=>update(key,v)}>
+          <SelectTrigger id={key}><SelectValue/></SelectTrigger>
+          <SelectContent><SelectGroup>{values.map(v=><SelectItem key={v} value={v}>{v}</SelectItem>)}</SelectGroup></SelectContent>
+        </Select>
+      </Field>)}
     </FieldGroup>
   </details>;
 }
@@ -132,7 +170,32 @@ function PostProof({model,axis,label,selected}) {
   </figure>;
 }
 
-function PrintCheck({ settings, update, print, inspect, dimensions }) {
+function PrintAdvice({model,factor}) {
+  const [report,set]=useState(null);
+  useEffect(()=>{
+    let worker;
+    const fail=()=>set({model,error:true});
+    try {
+      worker=new Worker(new URL('./section-worker.mjs',import.meta.url),{type:'module'});
+      worker.onmessage=({data})=>{set({model,...data});worker.terminate();};
+      worker.onerror=worker.onmessageerror=fail;
+      worker.postMessage(model);
+    } catch { fail(); }
+    return ()=>worker?.terminate();
+  },[model]);
+  if(report?.model!==model) return <FieldDescription>Sampling cross-sections…</FieldDescription>;
+  if(report.error || report.thin==null) return <FieldDescription>Sampling unavailable. Inspect the layer preview in your slicer.</FieldDescription>;
+  const thin=report.thin*factor, neck=report.neck, area=report.overhang*factor**2;
+  return <div className="grid gap-2 py-2 text-sm" id="print-advice">
+    <strong>Layer preview estimates</strong>
+    <p>Thin sections · {thin.toFixed(2)} mm. {thin<.8?'Below two 0.4 mm lines. Try heavier strokes or a larger scale.':'Check isolated fine edges in the slicer.'}</p>
+    {neck && <p>Possible weak connection · {(neck.area*factor**2).toFixed(2)} mm² at {(neck.height*factor).toFixed(1)} mm up. Inspect this layer and thicken the join.</p>}
+    {area>.1 && <p>Steep overhangs · {area.toFixed(1)} mm² projected. Check bridges and supports under these faces.</p>}
+    <FieldDescription>Sampled widths and horizontal sections can miss small features. Downward faces beyond 45° may need support. Verify in your slicer.</FieldDescription>
+  </div>;
+}
+
+function PrintCheck({ settings, update, print, inspect, dimensions,art,revision,url }) {
   const focusPost = useRef(false);
   const postAction = useRef(null);
   useLayoutEffect(()=>{
@@ -144,7 +207,7 @@ function PrintCheck({ settings, update, print, inspect, dimensions }) {
     focusPost.current=true;
     action();
   }
-  const factor = settings.printScale / 100;
+  const factor = print.factor;
   const run = dimensions && dimensions.narrowest * factor;
   const narrow = dimensions && belowReference(run);
   const suggestion = narrow && printScales.find(percent => !belowReference(dimensions.narrowest * percent / 100));
@@ -153,6 +216,8 @@ function PrintCheck({ settings, update, print, inspect, dimensions }) {
   const summary = floating ? `${floating} floating` : parts ? `${parts} ${parts === 1 ? 'part' : 'parts'}` : '';
   return <details id="print-check" open={open} onToggle={event => inspect(event.currentTarget.open)}>
     <summary>Print Check <span id="print-summary" data-floating={floating || undefined}>{summary}</span></summary>
+    {print.invalidPosts && <Button variant="outline" onClick={()=>update('clear-posts')}>Remove unmatched posts</Button>}
+    {settings.smooth && !print.preview && <Product settings={settings} update={update} factor={factor}/>}
     {print.smoothing ? <p role="status">Shaping curves…</p> : parts ? <div className="pb-3">
       <dl className="print-stats">
         <div><dt>Solid parts</dt><dd id="print-parts">{parts}</dd></div>
@@ -165,7 +230,6 @@ function PrintCheck({ settings, update, print, inspect, dimensions }) {
         </>}
       </dl>
       <FieldDescription id="print-note" role="status">{notes}</FieldDescription>
-      {print.invalidPosts && <Button variant="outline" onClick={()=>update('clear-posts')}>Remove unmatched posts</Button>}
       {!!print.islands?.length && <FieldSet className="gap-2 py-2">
         <FieldLegend>Attach floating parts</FieldLegend>
         <FieldDescription>Each post becomes part of the print and can change both views. Editing the shape resets the posts.</FieldDescription>
@@ -187,19 +251,21 @@ function PrintCheck({ settings, update, print, inspect, dimensions }) {
         </div>)}
       </FieldSet>}
       {print.postNote && <FieldDescription role="status">{print.postNote}</FieldDescription>}
-      <FieldSet className="gap-0 py-2">
+      {!settings.product && <FieldSet className="gap-0 py-2">
         <FieldLegend className="sr-only">Print adjustments</FieldLegend>
         {settings.smooth ? <Check id="base" checked={settings.base} update={update}>Add a flat base</Check> : Object.entries({ repair: 'Remove redundant floating parts', bridge: 'Connect parts within the silhouettes', base: 'Add a base to join grounded parts' }).map(([id, text]) =>
           <Check key={id} id={id} checked={settings[id]} disabled={!settings[id] && !available[id]} update={update}>{text}</Check>)}
-      </FieldSet>
+      </FieldSet>}
       <Field className="mb-3">
         <FieldLabel id="scale-label" htmlFor="print-scale">STL scale</FieldLabel>
-        <Select items={scaleOptions} value={settings.printScale} onValueChange={value => update('printScale', value)}>
-          <SelectTrigger id="print-scale" aria-labelledby="scale-label"><SelectValue /></SelectTrigger>
+        <Select items={scaleOptions} value={settings.target?null:settings.printScale} onValueChange={value => update('printScale', value)}>
+          <SelectTrigger id="print-scale" aria-labelledby="scale-label"><SelectValue placeholder="Custom size" /></SelectTrigger>
           <SelectContent alignItemWithTrigger={false}><SelectGroup>{scaleOptions.map(({value,label}) =>
             <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectGroup></SelectContent>
         </Select>
       </Field>
+      {(print.bounds || dimensions) && <ExactSize key={`${revision}:${settings.target}`} settings={settings} update={update} bounds={print.bounds??dimensions.bounds} factor={factor}/>}
+      {print.sample && print.optimize && <Optimize key={`${revision}:${url}`} settings={settings} art={art} apply={print.optimize}/>}
       {dimensions?.starts > 0 && <FieldDescription id="print-starts">
         {dimensions.starts === 1 ? '1 region starts' : `${dimensions.starts} regions start`} above the bed with no material directly below in the model grid. Check these areas for supports in your slicer.
       </FieldDescription>}
@@ -208,7 +274,8 @@ function PrintCheck({ settings, update, print, inspect, dimensions }) {
           ? `At ${suggestion}%, the narrowest XY run is ${(dimensions.narrowest * suggestion / 100).toFixed(3)} mm. Check bed fit and the layer preview.`
           : 'Even at 500%, the narrowest XY run is below 0.4 mm. Try thicker strokes or simpler shapes.'}
       </FieldDescription>}
-      <FieldDescription>{settings.smooth ? 'Grid repairs and feature-width checks are available in Pixel mode.' : 'Bed contact measures the STL footprint. Check adhesion, overhangs and supports in your slicer.'}</FieldDescription>
+      {print.sample && <PrintAdvice model={print.sample} factor={factor}/>}
+      <FieldDescription>{settings.smooth ? 'Exact grid runs and grid repairs are available in Pixel mode.' : 'Bed contact measures the STL footprint. Check adhesion, overhangs and supports in your slicer.'}</FieldDescription>
     </div> : <p id="print-empty">Enter both messages to check the print.</p>}
   </details>;
 }
@@ -220,7 +287,7 @@ function viewSculpture() {
   stage.scrollIntoView({ block: 'nearest', behavior: 'instant' });
 }
 
-function Actions({ snapshot, currentShare, download, downloadSheet, canExport, unsafeScale }) {
+function Actions({ snapshot, currentShare, download, downloadSheet, downloadLoop, canExport, unsafeScale }) {
   const [copy, setCopy] = useState(null);
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -241,14 +308,13 @@ function Actions({ snapshot, currentShare, download, downloadSheet, canExport, u
     } catch { /* Offer manual copying for the same edit. */ }
     if (latest.current === request && currentShare() === target) setCopy({snapshot:target, ok});
   }
-  async function save(sheet=false) {
+  async function save(kind='STL') {
     const target = currentShare();
-    const kind = sheet ? 'proof sheet' : 'STL';
     setBusy(kind);
     setResult(null);
     try {
-      await (sheet ? downloadSheet() : download());
-      if (currentShare() === target) setResult({snapshot:target, message:sheet?'Proof sheet ready.':'STL ready.'});
+      await (kind==='proof sheet' ? downloadSheet() : kind==='GIF' ? downloadLoop() : download(kind));
+      if (currentShare() === target) setResult({snapshot:target, message:kind==='proof sheet'?'Proof sheet ready.':`${kind} ready.`});
     } catch {
       const active = currentShare();
       setResult({snapshot:active, message:active === target ? `Could not create the ${kind}. Try again.` : `The earlier ${kind} export failed.`});
@@ -261,7 +327,9 @@ function Actions({ snapshot, currentShare, download, downloadSheet, canExport, u
       <Button id="share" variant="outline" disabled={!url} onClick={share}><Copy data-icon="inline-start" />Copy link</Button>
       <Button id="export" disabled={!!busy || !canExport || !!unsafeScale} onClick={()=>save()}><Download data-icon="inline-start" />Download STL</Button>
     </div>
-    <Button id="proof-sheet" className="mt-2 w-full" variant="outline" disabled={!!busy || !canExport} onClick={()=>save(true)}><Download/>Download proof sheet · PNG</Button>
+    <Button id="three-mf" className="mt-2 w-full" variant="outline" disabled={!!busy || !canExport || !!unsafeScale} onClick={()=>save('3MF')}><Download/>Download 3MF</Button>
+    <Button id="proof-sheet" className="mt-2 w-full" variant="outline" disabled={!!busy || !canExport} onClick={()=>save('proof sheet')}><Download/>Download proof sheet · PNG</Button>
+    <Button id="gif" className="mt-2 w-full" variant="outline" disabled={!!busy || !canExport} onClick={()=>save('GIF')}><Download/>Download reveal · GIF</Button>
     <p id="status" role="status">{[status, busy ? `Preparing ${busy}…` : message].filter(Boolean).join(' ')}</p>
     <Button id="view-sculpture" variant="ghost" onClick={viewSculpture} aria-controls="stage">
       View sculpture
@@ -293,6 +361,8 @@ function Workbench(props) {
     {!!props.conflicts.length && <Alignment key={props.url} settings={settings} art={props.art} conflicts={props.conflicts} apply={props.applyFixes} />}
     {!props.art.every(Boolean) && <FieldDescription id="text-help">Letters A to Z and spaces, up to {messageLimit} characters each.</FieldDescription>}
     {!props.art.some(Boolean) && <Check id="link-fonts" checked={linked} update={update}>Use the same font on both sides</Check>}
+    <Library capture={props.capture} restore={props.restore} />
+    <SaveStatus />
     <details className="examples" open>
       <summary>Examples</summary>
       <FieldDescription className="pb-2">Each view needs an outline. Pair two image cutouts, or draw the side you want to see when you turn the front.</FieldDescription>
@@ -316,16 +386,16 @@ function Workbench(props) {
       {props.returnBlocked && <p role="alert" className="art-warning" ref={revealReturnError}>Couldn’t return yet. Try again in a moment.</p>}
     </details>
     <Separator />
-    <Finish settings={settings} update={update} />
+    <Finish settings={settings} update={update} art={props.art} />
     <Separator />
     <PrintCheck {...props} />
     <Separator />
     {props.addressStale && <FieldDescription role="status">The address bar is out of date. Use Copy link to save your changes before reloading.</FieldDescription>}
     {print.unsafeScale && <div role="alert" className="art-warning">
-      The STL loses detail at {settings.printScale}%. {print.nearestScale ?
+      The STL loses detail at {settings.target?`${settings.target.slice(2)} mm`:`${settings.printScale}%`}. {print.nearestScale ?
         <Button variant="outline" onClick={()=>update('printScale',print.nearestScale)}>Use {print.nearestScale}% instead</Button> : 'Try a base, adjust the shape or choose Pixel.'}
     </div>}
-    <Actions snapshot={props.snapshot} currentShare={props.currentShare} download={download} downloadSheet={props.downloadSheet} unsafeScale={print.unsafeScale} canExport={!props.warning && !print.preview && print.parts > 0} />
+    <Actions snapshot={props.snapshot} currentShare={props.currentShare} download={download} downloadSheet={props.downloadSheet} downloadLoop={props.downloadLoop} unsafeScale={print.unsafeScale} canExport={!props.warning && !print.preview && print.parts > 0} />
   </>;
 }
 

@@ -48,7 +48,7 @@ export function buildSculpture(settings, masks, aspects = [], profilesOnly = fal
     return { model: createModel(message1, message2, spacing, settings), conflicts: [] };
   }
   const [front, side] = masks.map((mask, i) => mask ? readMask(mask, aspects[i]) :
-    textRows(settings[`message${i + 1}`], spacing, settings[`font${i + 1}`], maskHeight));
+    textRows(settings[`message${i + 1}`], spacing, settings[`font${i + 1}`], maskHeight,settings[`weight${i+1}`],settings[`offsets${i+1}`]));
   const edges = [front.edges, Array.from({ length: maskHeight + 1 }, (_, i) => i * 7 / maskHeight), side.edges];
   const model = { cubes: [], edges };
   const conflicts = [];

@@ -69,6 +69,31 @@ function pack(layer) {
   return edits;
 }
 
+// Apply one paper-space operation to all photo planes, including the manual
+// override layer. Keep the old planes immutable for Undo and Original.
+function reposition(image, metadata, {dx=0,dy=0,x=1,y=1,angle=0}) {
+  const sheet = () => overlayFor();
+  function move(layer) {
+    const target=sheet();
+    target.translate(size/2+dx,size/2+dy);
+    target.rotate(angle*Math.PI/180);
+    target.scale(x,y);
+    target.drawImage(layer.canvas,-size/2,-size/2);
+    return target;
+  }
+  function plane(frame) {
+    const layer=sheet();
+    layer.putImageData(frame,Math.floor((size-frame.width)/2),Math.floor((size-frame.height)/2));
+    return move(layer).getImageData(0,0,size,size);
+  }
+  if (!metadata.source) return {image:plane(image),metadata};
+  const {source,edits}=metadata;
+  const original=plane(source.original);
+  const matte=source.matte===source.original ? original : source.matte && plane(source.matte);
+  const next={...metadata,source:{...source,original,matte},edits:edits && pack(move(overlayFor(edits)))};
+  return {image:metadata.render(next),metadata:next};
+}
+
 // Keep the original artwork at pen resolution. Fit the ink, not the paper,
 // to the shared cap height; use coverage rather than point samples.
 export function sampleInk({ data, width, height }, drawing = false) {
@@ -234,6 +259,15 @@ export function mountPad(canvas, options, changed) {
   function mark(e, end = false) {
     const p = local(e), { tool, diameter, smoothing, pressure } = stroke;
     let x = (p.x - view.x) / view.k, y = (p.y - view.y) / view.k;
+    if (tool==='move') {
+      stroke.origin ??= {x,y};
+      const dx=Math.round(x-stroke.origin.x),dy=Math.round(y-stroke.origin.y);
+      const entry=history[cursor];
+      ctx.clearRect(0,0,size,size);
+      ctx.putImageData(entry.image,dx,dy);
+      stroke.delta={dx,dy};
+      return;
+    }
     if (tool === 'fill') {
       if (stroke.remove) {
         // Latch the original target; sliding onto another island must not
@@ -383,12 +417,25 @@ export function mountPad(canvas, options, changed) {
     if (stroke && finish) {
       mark(e, true);
       if (stroke.noChange) return cancel();
+      if (stroke.delta) {
+        const delta=stroke.delta;
+        cancel();
+        if (delta.dx || delta.dy) arrange(delta);
+        return;
+      }
       const metadata = history[cursor].metadata;
       const next = stroke.overlay ? { ...metadata, edits: pack(stroke.overlay) } : metadata;
       stroke = null;
       commit(next);
     }
     cancel();
+  }
+  function arrange(operation) {
+    cancel();
+    const entry=history[cursor];
+    const next=reposition(entry.image,entry.metadata,operation);
+    ctx.putImageData(next.image,0,0);
+    commit(next.metadata);
   }
   function zoom(factor, x = size / 2, y = size / 2) {
     const k = Math.max(1, Math.min(8, view.k * factor));
@@ -410,6 +457,7 @@ export function mountPad(canvas, options, changed) {
   const events = { pointerdown: down, pointermove: move, pointerup: up, pointercancel: up, lostpointercapture: up };
   for (const [name, handler] of Object.entries(events)) canvas.addEventListener(name, handler);
   return {
+    arrange,
     replace(image, initial = false, metadata, group, fitted) {
       cancel();
       ctx.clearRect(0, 0, size, size);

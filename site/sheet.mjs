@@ -1,4 +1,4 @@
-import { createRenderer } from './renderer.mjs';
+import { backgrounds, createRenderer } from './renderer.mjs';
 import { drawProjections } from './projections.mjs';
 import { measurePrint } from './print-check.mjs';
 
@@ -12,7 +12,7 @@ function canvas(width,height) {
 // Reuse a single detached depth buffer. Copy immediately, before the
 // browser discards the WebGL drawing buffer. Canvas remains the fallback.
 let gpu,hero,renderer;
-function renderHero(model,color) {
+function renderHero(model,color,finish) {
   gpu ??= canvas(1424,710);
   hero ??= canvas(1424,710);
   renderer ??= createRenderer(gpu,hero,true);
@@ -25,7 +25,7 @@ function renderHero(model,color) {
   }
   try {
     renderer.setModel(model);
-    renderer.setColor(color);
+    renderer.setColor(color,finish);
     renderer.draw(view);
     if (!gpu.hidden) {
       ctx.clearRect(0,0,hero.width,hero.height);
@@ -54,7 +54,7 @@ function lightFinish(color) {
 
 // Only the finished solid, print dimensions and public view labels enter
 // the compositor. It never reads a photograph or the live viewer canvas.
-export async function proofSheet({model,labels,color,scale}) {
+export async function proofSheet({model,labels,color,scale,finish}) {
   await Promise.all([document.fonts.load('500 104px Newsreader'),document.fonts.load('600 40px "DM Sans"')]);
   const paper=canvas(1600,2000);
   const ctx=paper.getContext('2d',{alpha:false});
@@ -84,9 +84,9 @@ export async function proofSheet({model,labels,color,scale}) {
   text('Proof Sheet',88,277,104);
   text(model.indices?'Smooth':'Pixel',1512,270,38,muted,'right');
 
-  const hero=renderHero(model,color);
-  if (lightFinish(color)) {
-    ctx.fillStyle='#383d49';
+  const hero=renderHero(model,color,finish);
+  if (lightFinish(color) || finish?.environment) {
+    ctx.fillStyle=lightFinish(color) ? '#383d49' : backgrounds[finish.environment];
     ctx.fillRect(88,322,1424,710);
   }
   ctx.drawImage(hero,88,322);

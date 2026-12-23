@@ -9,6 +9,16 @@ const warningTints = [0xffbb63, 0xa66b36, 0xdb954f, 0xd08e4b, 0xffce88, 0xf3aa58
 const defaultStyles = tints.map(tint => cssColor(tint));
 const warningStyles = warningTints.map(tint => cssColor(tint));
 const shadowInk = rgb(0x252c43);
+export const backgrounds = { Paper:'#fafafb', Warm:'#f4e9d9', Slate:'#c1cbd7' };
+
+// Bake the key light and softbox reflection once per finish, not per frame.
+function finishTint(normal, base, material, lighting) {
+  const key = lighting==='Side light' ? [.89,.34,.3] : lighting==='Overhead' ? [.15,.97,-.18] : [-.46,.73,.5];
+  const diffuse=dot(normal,key);
+  const metal=material==='Metal';
+  const reflection=metal ? .42*Math.exp(-35*(diffuse-.5)**2) : material==='Satin' ? .26*Math.max(0,diffuse)**5 : 0;
+  return base.map(n=>Math.min(1,n*(.74+diffuse*(metal ? .62 : .42))+reflection));
+}
 const shadowCorners = [[-1, -1], [-1, 1], [1, 1], [1, -1]];
 
 function rgb(hex) {
@@ -177,7 +187,7 @@ function canvasRenderer(ctx) {
         ctx.restore();
       }
       const visible = faces.filter(face => dot(face.normal, depth) < -0.000001);
-      if (flat && !visible[0]?.light) {
+      if (flat && !visible.some(face=>face.light)) {
         drawFlat(visible, width, height, right, up, depth);
         return;
       }
@@ -217,6 +227,7 @@ export function createRenderer(gpu, fallback, fixedSize=false) {
   const gl = gpu.getContext('webgl', { antialias: true });
   let renderer = gl && webGLRenderer(gl);
   let canvas = gpu;
+  let material, lighting;
   let model, highlights;
   let color = null;
   let size = [0, 7, 0];
@@ -229,7 +240,7 @@ export function createRenderer(gpu, fallback, fixedSize=false) {
     canvas = fallback;
     renderer = canvasRenderer(fallback.getContext('2d'));
     if (model) updateFaces();
-    renderer.setColor(color);
+    renderer.setColor(material || lighting ? null : color);
   }
   if (!renderer) useFallback();
   gpu.addEventListener('webglcontextlost', () => {
@@ -278,6 +289,10 @@ export function createRenderer(gpu, fallback, fixedSize=false) {
       const style = axis + (normal[axis] > 0 ? 3 : 0);
       const tint = (highlighted ? warningTints : tints)[style];
       const centered = corners.map(point => [point[0] - middle[0], point[1] - middle[1], point[2] - middle[2]]);
+      if (!highlighted && (material || lighting)) {
+        const center=canvas===gpu ? undefined : normal.map((_,k)=>centered.reduce((sum,p)=>sum+p[k],0)/centered.length);
+        return {normal,corners:centered,center,light:1,tint:finishTint(normal,color ?? tints[0],material,lighting)};
+      }
       if (model.indices) {
         const light = .73 + .39 * (-.46*normal[0]+.73*normal[1]+.5*normal[2]);
         const center = canvas === gpu ? undefined : normal.map((_,k)=>(centered[0][k]+centered[1][k]+centered[2][k])/3);
@@ -301,9 +316,13 @@ export function createRenderer(gpu, fallback, fixedSize=false) {
       if (!model) return renderer.setFaces([],null);
       updateFaces();
     },
-    setColor(hex) {
+    setColor(hex, finish={}) {
+      const changed=material || lighting || finish.material || finish.lighting;
+      material=finish.material;
+      lighting=finish.lighting;
       color = hex && rgb(Number.parseInt(hex.slice(1), 16)).map(channel => channel * 0.78 + 0.12);
-      renderer.setColor(color);
+      renderer.setColor(material || lighting ? null : color);
+      if (changed && model) updateFaces();
     },
     draw,
   };

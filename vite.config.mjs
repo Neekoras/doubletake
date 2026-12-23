@@ -10,7 +10,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss(), {
     name: 'font-licenses',
     generateBundle() {
-      for (const fileName of ['font-licenses.txt', 'fonts/dm-sans-OFL.txt', 'fonts/newsreader-OFL.txt', 'ort-license.txt', 'u2net-license.txt']) {
+      for (const fileName of ['gifenc-license.txt','font-licenses.txt', 'fonts/dm-sans-OFL.txt', 'fonts/newsreader-OFL.txt', 'ort-license.txt', 'u2net-license.txt']) {
         const source = readFileSync(new URL(`./site/${fileName}`, import.meta.url));
         this.emitFile({ type: 'asset', fileName, source });
       }
