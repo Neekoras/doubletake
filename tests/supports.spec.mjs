@@ -2,6 +2,61 @@ import {test,expect} from '@playwright/test';
 import {unzipSync,strFromU8} from 'fflate';
 import {readFile} from 'node:fs/promises';
 
+test('edit individual ribs in both preview sizes and export just the selection',async({page},info)=>{
+  const mobile=info.project.name==='mobile';
+  if (mobile) await page.setViewportSize({width:320,height:620});
+  await page.goto('/?message1=YES&message2=NO&smooth=false&target=0:198');await page.click('#edit');
+  const study=page.locator('#layer-study');await study.locator('summary').click();
+  await study.getByRole('button',{name:/Preview top down/}).click();
+  await study.getByRole('checkbox').click();
+  const active=study.locator('[data-supports]');await expect(active).toBeVisible();
+  const auto=await active.getAttribute('d');
+  const count=auto.split('M').length-1;
+  async function pick(path) {
+    await path.locator('xpath=ancestor::*[local-name()="svg"][1]').scrollIntoViewIfNeeded();
+    const target=await path.evaluate(el=>{
+      const [,x,y,w,d]=el.getAttribute('d').match(/^M([^,]+),([^h]+)h([^v]+)v([^h]+)/).map(Number);
+      const p=new DOMPoint(x+w/2,y+d/2).matrixTransform(el.getScreenCTM());
+      return [p.x,p.y];
+    });
+    if (mobile) await page.touchscreen.tap(...target);else await page.mouse.click(...target);
+  }
+  await study.getByRole('button',{name:'Remove',exact:true}).click();
+  await study.getByRole('button',{name:'Zoom into supports'}).click();
+  await pick(active);await expect(study.getByRole('button',{name:'Show whole layer'})).toBeVisible();
+  await expect(active).toHaveAttribute('d',auto);
+  await pick(active);await expect(study).toContainText(`${count-1} of ${count-1} ribs`);
+  await study.getByRole('button',{name:'Show whole layer'}).click();
+  await study.getByRole('button',{name:'Undo support edit'}).click();await expect(active).toHaveAttribute('d',auto);
+  await study.getByRole('button',{name:'Clear',exact:true}).click();await expect(active).toHaveCount(0);
+  await study.getByRole('button',{name:'Expand layer preview'}).click();
+  const dialog=page.getByRole('dialog',{name:'Layer preview'});
+  await pick(dialog.locator('.rib-guides'));await expect(dialog).toContainText('1 of 1 ribs');
+  await dialog.getByRole('button',{name:/Add rib 1 of/}).press('Enter');
+  await expect(dialog).toContainText('2 of 2 ribs');
+  await dialog.getByRole('button',{name:'Restore automatic supports'}).click();
+  await dialog.getByRole('button',{name:'Add',exact:true}).click();
+  await pick(dialog.locator('.rib-guides'));await expect(dialog).toContainText(`${count+1} of ${count+1} ribs`);
+  await dialog.screenshot({path:info.outputPath('edit-expanded.png'),scale:'css'});
+  await page.keyboard.press('Escape');await expect(dialog).toBeHidden();
+  await study.getByRole('button',{name:'Remove',exact:true}).click();await pick(active);
+  await expect(study).toContainText(`${count} of ${count} ribs`);
+  const edited=await active.getAttribute('d');expect(edited).not.toBe(auto);
+  await study.screenshot({path:info.outputPath('edit.png'),scale:'css'});
+  await study.getByRole('slider').press('End');await expect(active).toHaveCount(0);
+  const [file]=await Promise.all([page.waitForEvent('download'),study.getByText('Download supported 3MF').click()]);
+  await file.saveAs(info.outputPath('manual.3mf'));
+  const xml=strFromU8(unzipSync(await readFile(await file.path()))['3D/3dmodel.model']);
+  const points=[...xml.matchAll(/<vertex x="([^"]+)" y="([^"]+)" z="([^"]+)"/g)].map(m=>m.slice(1).map(Number));
+  const depth=Math.max(...points.map(p=>p[1]));
+  expect(points.slice(-count*8).filter((_,i)=>i%8===0).map(([x,y])=>[x,depth-y])).toEqual([...edited.matchAll(/M([^,]+),([^h]+)h/g)].map(m=>m.slice(1).map(Number)));
+  await study.getByRole('combobox').click();await page.getByRole('option',{name:/Upright/}).click();
+  await expect(active).not.toHaveAttribute('d',edited);
+  await study.getByRole('combobox').click();await page.getByRole('option',{name:/Top down/}).click();
+  await expect(active).toHaveAttribute('d',edited);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+});
+
 test('removable ribs match the preview and only the supported export',async({page},info)=>{
   if (info.project.name==='mobile') await page.setViewportSize({width:320,height:620});
   await page.goto('/?message1=YES&message2=NO&smooth=false&target=0:198');await page.click('#edit');

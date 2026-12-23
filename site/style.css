@@ -264,7 +264,17 @@ button:not([data-slot]):disabled { opacity: .58; cursor: default; }
 .layer-heading, .layer-key, .layer-scrub { display: flex; align-items: center; gap: 6px; padding: 0 6px; }
 .layer-heading { min-height: 44px; padding-left: 12px; }
 .layer-heading span { margin-left: auto; font-size: .8125rem; color: var(--muted); }
-.layer-view [data-slot=button] { width: 40px; height: 40px; flex: none; }
+.layer-heading:has([aria-pressed]) { gap: 2px; padding-left: 8px; font-size: .8125rem; }
+.layer-view [data-slot=button] { min-width: 40px; height: 40px; flex: none; }
+.rib-tools { display: flex; gap: 4px; padding: 0 6px 6px; flex-wrap: wrap; }
+.rib-tools [aria-pressed] { flex: 1; }
+.layer-paper svg[role=button] { cursor: crosshair; touch-action: manipulation; }
+.layer-paper svg:focus-visible { outline-offset: -3px; }
+.rib-guides, .rib-cursor { fill: none; stroke: var(--rib); vector-effect: non-scaling-stroke; stroke-dasharray: 2 2; }
+.rib-cursor { display: none; stroke: var(--ink); stroke-width: 3; stroke-dasharray: none; }
+.layer-paper svg:focus-visible .rib-cursor { display: block; }
+.rib-hint { padding: 0 12px 8px; color: var(--muted); font-size: .8125rem; }
+.rib-reset { width: 100%; }
 .layer-paper { display: grid; place-items: center; background: radial-gradient(var(--line) .7px, transparent 1px) center / 16px 16px var(--paper); color: var(--accent); border-block: 1px solid var(--line); }
 .layer-paper svg, .layer-paper span { width: 100%; height: clamp(175px, 54vw, 228px); padding: 14px; }
 .layer-paper span { display: grid; place-items: center; font-size: .8125rem; }
@@ -277,6 +287,7 @@ button:not([data-slot]):disabled { opacity: .58; cursor: default; }
 .layer-dialog { width: min(94vw, 860px); max-width: 94vw; max-height: 96dvh; overflow-y: auto; background: var(--paper); gap: 8px; }
 .layer-dialog .layer-heading { padding-right: 12px; }
 .layer-dialog .layer-paper :is(svg,span) { height: clamp(140px, 96dvh - 260px, 62vw); }
+.layer-dialog:has(.rib-tools) .layer-paper :is(svg,span) { height: clamp(140px, 96dvh - 390px, 62vw); }
 .layer-notes { border-top: 1px solid var(--line); }
 .layer-notes dd { font-size: .9375rem; overflow-wrap: anywhere; }
 .actions { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; padding-block-start: 14px; }

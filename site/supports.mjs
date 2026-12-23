@@ -26,11 +26,13 @@ function lowest(face,x,y,w,d,pad) {
 
 // Bed-only breakaway ribs. The lowest surface inside the padded footprint
 // limits the entire rib; never start one on the sculpture or inside a void.
-export function supports(points,pose,{nozzle,layer}) {
+export function supports(points,pose,{nozzle,layer},between=false) {
   const [width,depth]=pose.bounds;
   const w=2.25*nozzle,d=4*nozzle,pitch=10*nozzle;
-  const nx=1+Math.floor((width-w)/pitch),ny=Math.floor(depth/d);
-  if (width<w || !ny || !pose.overhang) return [];
+  // Additional manual slots sit midway between the automatic rib columns.
+  // Both passes use identical collision, air-gap and clearance checks.
+  const nx=1+Math.floor((width-w)/pitch)-Number(between),ny=Math.floor(depth/d);
+  if (width<w || nx<1 || !ny || !pose.overhang) return [];
   if (nx*ny>150000) return null;
   const x0=(width-w-(nx-1)*pitch)/2,y0=(depth-ny*d)/2;
   const ceiling=new Float64Array(nx*ny).fill(Infinity);

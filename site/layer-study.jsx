@@ -1,10 +1,11 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field';
 import { ProfileSelect } from './printer.jsx';
-import { ChevronLeft, ChevronRight, Download, Maximize2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, Maximize2, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
+import { supportPath } from './supports.mjs';
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 
 export function LayerStudy(props) {
@@ -15,37 +16,107 @@ export function LayerStudy(props) {
   </details>;
 }
 
-function LayerView({pose,layer,setLayer,height,current,supported,expanded=false}) {
+function LayerView({pose,layer,setLayer,height,current,supported,editor,expanded=false}) {
   const [w,d]=pose.bounds;
-  const {path,overlay}=current??{};
+  const {path}=current??{};
+  const {mode,setMode,selected,ribs,change,undo,canUndo,automatic}=editor;
+  const [focus,setFocus]=useState(0);
+  const [zoom,setZoom]=useState(null);
+  const clipId=useId();
+  const zooming=zoom==='pick';
+  const crop=zoom && !zooming?zoom:[0,0,w,d];
+  useLayoutEffect(()=>{setZoom(null);setFocus(0);},[pose,supported]);
+  const visible=ribs.filter((r,i)=>selected.has(i) && height<r.h);
+  const overlay=supportPath(visible,d,height);
+  const editing=supported && !!ribs.length;
+  const adding=mode==='add';
+  const targets=[];
+  if (editing && mode) ribs.forEach((r,i)=>{
+    const [x,y,width,depth]=crop;
+    if (selected.has(i)!==adding && height<r.h && r.x<x+width && r.x+r.w>x && d-r.y-r.d<y+depth && d-r.y>y) targets.push(i);
+  });
+  const cursor=targets[focus%targets.length];
+  function toggle(i) {
+    const next=new Set(selected);
+    if (adding) next.add(i);else next.delete(i);
+    change(next);
+  }
+  function magnify(x,y) {
+    const left=Math.max(0,Math.min(w*.8,x-w*.1));
+    const top=Math.max(0,Math.min(d*.8,y-d*.1));
+    setZoom([left,top,w/5,d/5]);setFocus(0);
+  }
+  function pick(event) {
+    const matrix=event.currentTarget.getScreenCTM();
+    if (!matrix) return;
+    const point=new DOMPoint(event.clientX,event.clientY).matrixTransform(matrix.inverse());
+    if (zooming) return magnify(point.x,point.y);
+    const x=point.x,y=d-point.y;
+    if (x<crop[0] || x>crop[0]+crop[2] || point.y<crop[1] || point.y>crop[1]+crop[3]) return;
+    let nearest,dist=10/matrix.a;
+    for (const i of targets) {
+      const r=ribs[i];
+      const delta=Math.hypot(Math.max(0,r.x-x,x-r.x-r.w),Math.max(0,r.y-y,y-r.y-r.d));
+      if (delta<dist) {dist=delta;nearest=i;}
+    }
+    if (nearest!==undefined) toggle(nearest);
+  }
+  function key(event) {
+    if (zooming) {
+      if (event.key==='Enter' || event.key===' ') {event.preventDefault();magnify(w/2,d/2);}
+      return;
+    }
+    if (cursor===undefined) return;
+    if (event.key==='Enter' || event.key===' ') toggle(cursor);
+    else if (['ArrowLeft','ArrowRight','ArrowDown','ArrowUp'].includes(event.key)) {
+      const direction=['ArrowLeft','ArrowUp'].includes(event.key)?-1:1;
+      setFocus((focus+direction+targets.length)%targets.length);
+    } else return;
+    event.preventDefault();
+  }
   return <div className="layer-view">
     <div className="layer-heading">
       <strong>Layer {layer} of {pose.layers}</strong>
       <span>{height.toFixed(2)} mm up</span>
+      {editing && <Button variant="ghost" size="icon" aria-label={zooming?'Cancel zoom':zoom?'Show whole layer':'Zoom into supports'} aria-pressed={!!zoom}
+        onClick={()=>setZoom(zoom?null:'pick')}>{zoom?<ZoomOut/>:<ZoomIn/>}</Button>}
       {!expanded && <Dialog>
         <DialogTrigger render={<Button variant="ghost" size="icon" aria-label="Expand layer preview"/>}><Maximize2/></DialogTrigger>
         <DialogContent className="layer-dialog">
           <DialogTitle>Layer preview</DialogTitle>
           <DialogDescription>{pose.label} · {pose.bounds.map(n=>n.toFixed(2)).join(' × ')} mm</DialogDescription>
-          <LayerView {...{pose,layer,setLayer,height,current,supported}} expanded/>
+          <LayerView {...{pose,layer,setLayer,height,current,supported,editor}} expanded/>
         </DialogContent>
       </Dialog>}
     </div>
+    {editing && <div className="rib-tools" role="group" aria-label="Edit supports">
+      {['add','remove'].map(tool=><Button key={tool} size="sm" variant={mode===tool?'default':'outline'} aria-pressed={mode===tool} onClick={()=>{setFocus(0);setMode(mode===tool?null:tool);}}>{tool==='add'?'Add':'Remove'}</Button>)}
+      <Button size="icon" variant="ghost" aria-label="Undo support edit" disabled={!canUndo} onClick={undo}><Undo2/></Button>
+      <Button size="sm" variant="ghost" disabled={!selected.size} onClick={()=>{change(new Set());setMode('add');}}>Clear</Button>
+    </div>}
     <div className="layer-paper">
-      {path || overlay ? <svg viewBox={`0 0 ${w} ${d}`} role="img" aria-label={`Layer ${layer} from above${overlay?', with removable supports':''}`}>
-        {path && <path d={path} fill="currentColor" fillRule="evenodd"/>}
-        {overlay && <path data-supports="" d={overlay} fill="var(--rib)"/>}
+      {path || overlay || targets.length || zooming ? <svg viewBox={crop.join(' ')} role={zooming || targets.length?'button':'img'} aria-label={zooming?'Choose zoom center':targets.length?`${adding?'Add':'Remove'} rib ${targets.indexOf(cursor)+1} of ${targets.length}. Use arrows to select and Enter to apply.`:`Layer ${layer} from above${overlay?', with removable supports':''}`}
+        tabIndex={zooming || targets.length?0:undefined} onClick={zooming || targets.length?pick:undefined} onKeyDown={zooming || targets.length?key:undefined}>
+        <defs><clipPath id={clipId}><rect x={crop[0]} y={crop[1]} width={crop[2]} height={crop[3]}/></clipPath></defs>
+        <g clipPath={`url(#${clipId})`}>
+          {path && <path d={path} fill="currentColor" fillRule="evenodd"/>}
+          {overlay && <path data-supports="" d={overlay} fill="var(--rib)"/>}
+          {adding && targets.length>0 && <path className="rib-guides" d={supportPath(targets.map(i=>ribs[i]),d,height)}/>}
+          {cursor!==undefined && <path className="rib-cursor" d={supportPath([ribs[cursor]],d,height)}/>}
+        </g>
       </svg> : <span>{!current?'Slicing…':'Empty cross-section'}</span>}
     </div>
     <div className="layer-key" role="status">
       <span>Model</span>
-      {supported && <span>{!current?'Planning supports…':current.limited?'Too complex · use slicer supports':current.count?`${current.visible} of ${current.count} ribs on this layer`:pose.overhang?'No reachable ribs · check slicer supports':'No steep overhangs found'}</span>}
+      {supported && <span>{!current?'Planning supports…':current.limited?'Too complex · use slicer supports':editing?`${visible.length} of ${selected.size} ribs on this layer`:pose.overhang?'No reachable ribs · check slicer supports':'No steep overhangs found'}</span>}
     </div>
     {pose.layers>1 && <div className="layer-scrub">
       <Button variant="ghost" size="icon" aria-label="Previous layer" disabled={layer===1} onClick={()=>setLayer(layer-1)}><ChevronLeft/></Button>
       <Slider min={1} max={pose.layers} step={1} value={layer} onValueChange={setLayer} thumbProps={{'aria-label':'Preview layer'}}/>
       <Button variant="ghost" size="icon" aria-label="Next layer" disabled={layer===pose.layers} onClick={()=>setLayer(layer+1)}><ChevronRight/></Button>
     </div>}
+    {editing && (mode || zooming) && <p className="rib-hint">{zooming?'Tap an area to zoom in 5×.':targets.length ? adding?'Tap a dashed slot to add a whole rib.':'Tap an amber rib to remove it on every layer.':`No ribs to ${mode} here. ${zoom?'Zoom out to see more.':'Try a lower layer.'}`}</p>}
+    {editing && selected!==automatic && <Button size="sm" variant="link" className="rib-reset" onClick={()=>{change(automatic);setMode(null);}}>Restore automatic supports</Button>}
   </div>;
 }
 
@@ -55,12 +126,15 @@ function Study({model,factor,profile,mediaCurrent}) {
   const [slice,setSlice]=useState(null);
   const [saving,setSaving]=useState(false);
   const [supported,setSupported]=useState(false);
+  const [plans,setPlans]=useState({});
+  const [mode,setMode]=useState(null);
   const [index,choose]=useState(0);
   const [layer,setLayer]=useState(1);
   const connection=useRef(null);
   useLayoutEffect(()=>{
     const session={id:0,exportId:0};
     connection.current=session;
+    setPlans({});setMode(null);
     choose(0);setLayer(1);setSaving(false);
     const fail=()=>{
       if (connection.current!==session) return;
@@ -75,7 +149,10 @@ function Study({model,factor,profile,mediaCurrent}) {
         if (connection.current!==session) return;
         if (data.error) return fail();
         if (data.options) setResult({job,...data});
-        else if (data.file) {
+        else if (data.plan) {
+          const automatic=new Set(Array.from({length:data.plan.automatic},(_,i)=>i));
+          setPlans(prev=>({...prev,[data.index]:{...data.plan,automatic,history:[automatic]}}));
+        } else if (data.file) {
           if (data.id!==session.exportId) return;
           setSaving(false);
           if (!session.current()) return;
@@ -103,10 +180,18 @@ function Study({model,factor,profile,mediaCurrent}) {
   if (result?.job!==job) return <p role="status">Comparing six orientations…</p>;
   if (result.error) return <p role="alert">Preview unavailable. Reopen this panel to retry.</p>;
   const {options,best}=result;
-  const current=slice?.request===request?slice:null;
-  const hasRibs=supported && slice?.request.pose===pose && slice.request.supported && !!slice.count;
+  const plan=supported?plans[index]:null;
+  const current=slice?.request===request?{...slice,limited:plan?.limited}:null;
+  const selected=plan?.history.at(-1)??new Set();
+  const hasRibs=selected.size>0;
   function cancel() { connection.current.exportId++;setSaving(false); }
-  function select(value) { cancel();choose(Number(value));setLayer(1); }
+  function select(value) { cancel();choose(Number(value));setLayer(1);setMode(null); }
+  function change(next) {
+    cancel();
+    const history=next?[...plan.history.slice(-19),next]:plan.history.slice(0,-1);
+    setPlans(prev=>({...prev,[index]:{...plan,history}}));
+  }
+  const editor={mode,setMode,selected,ribs:plan?.ribs??[],change,undo:()=>change(),canUndo:plan?.history.length>1,automatic:plan?.automatic};
   return <div className="grid min-w-0 gap-2 pb-3 text-sm tabular-nums">
     <ProfileSelect name="orientation" label="Print orientation" value={String(index)} onChange={select}
       items={options.map((p,i)=>({value:String(i),label:p.label+(i===best?' · suggested':'')}))}/>
@@ -116,9 +201,9 @@ function Study({model,factor,profile,mediaCurrent}) {
     {pose.fit==='oversize' && best>=0 && <p className="text-[var(--floating)]">This orientation is too large for the bed.</p>}
     <Field orientation="horizontal">
       <FieldLabel className="min-h-10 grow" htmlFor="auto-supports">Removable supports</FieldLabel>
-      <Checkbox id="auto-supports" aria-label="Automatic removable supports" checked={supported} onCheckedChange={value=>{cancel();setSupported(value);}}/>
+      <Checkbox id="auto-supports" aria-label="Automatic removable supports" checked={supported} onCheckedChange={value=>{cancel();setMode(null);setSupported(value);}}/>
     </Field>
-    <LayerView {...{pose,layer,setLayer,height,current,supported}}/>
+    <LayerView {...{pose,layer,setLayer,height,current,supported,editor}}/>
     <FieldDescription className="flex flex-wrap justify-between gap-x-2 text-xs">
       <span>{profile.layer} mm per layer</span><span>{pose.bounds.map(n=>n.toFixed(2)).join(' × ')} mm</span>
     </FieldDescription>
@@ -127,9 +212,10 @@ function Study({model,factor,profile,mediaCurrent}) {
         if (!mediaCurrent()) return;
         const session=connection.current;
         session.current=mediaCurrent;
-        setSaving(true);session.worker.postMessage({save:true,index,supported:supported && !!current?.count,id:++session.exportId});
+        setSaving(true);session.worker.postMessage({save:true,index,supported:hasRibs,selected:[...selected],id:++session.exportId});
       }}><Download data-icon="inline-start"/>{hasRibs?'Download supported 3MF':'Download oriented 3MF'}</Button>}
     <FieldDescription>{hasRibs?'Bed-only supports. Check bridges and fragile ribs in your slicer.':'Standard downloads stay upright and omit ribs.'}</FieldDescription>
+    {plan && selected!==plan.automatic && <FieldDescription>Export before closing the preview or changing the size, model or printer. These edits are temporary.</FieldDescription>}
     <details className="layer-notes">
       <summary>Orientation &amp; print notes</summary>
       <dl className="print-stats">
