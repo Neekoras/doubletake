@@ -43,7 +43,9 @@ test('Smooth sections follow printer layer height and clear on close',async({pag
   await expect(study.getByRole('img',{name:'Layer 2 from above'})).toBeVisible();
   await page.locator('#printer summary').click();await page.fill('#printer-layer','0.25');await page.press('#printer-layer','Enter');
   await expect(study).toContainText('Layer 1 of 200');
-  await study.locator('summary').click();await expect(study.locator('svg')).toHaveCount(0);
+  await study.getByText('Orientation & print notes').click();
+  await expect(study.getByText('Bed contact')).toBeVisible();
+  await study.getByText('Orientation & layer preview').click();await expect(study.locator('svg')).toHaveCount(0);
 });
 
 test('a canceled oriented download cannot arrive after a new selection',async({page})=>{

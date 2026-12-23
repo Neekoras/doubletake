@@ -260,6 +260,25 @@ button:not([data-slot]):disabled { opacity: .58; cursor: default; }
 .print-stats div { padding: 7px 9px; border: 1px solid var(--line); border-radius: var(--control-radius); }
 .print-stats dt { color: var(--muted); font-size: .75rem; }
 .print-stats dd { margin: 2px 0 0; font-size: 1.125rem; font-variant-numeric: tabular-nums; }
+.layer-view { --rib: #b75d0a; min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--controls); overflow: hidden; font-variant-numeric: tabular-nums; }
+.layer-heading, .layer-key, .layer-scrub { display: flex; align-items: center; gap: 6px; padding: 0 6px; }
+.layer-heading { min-height: 44px; padding-left: 12px; }
+.layer-heading span { margin-left: auto; font-size: .8125rem; color: var(--muted); }
+.layer-view [data-slot=button] { width: 40px; height: 40px; flex: none; }
+.layer-paper { display: grid; place-items: center; background: radial-gradient(var(--line) .7px, transparent 1px) center / 16px 16px var(--paper); color: var(--accent); border-block: 1px solid var(--line); }
+.layer-paper svg, .layer-paper span { width: 100%; height: clamp(175px, 54vw, 228px); padding: 14px; }
+.layer-paper span { display: grid; place-items: center; font-size: .8125rem; }
+.layer-key { flex-wrap: wrap; gap: 4px 14px; padding: 10px 12px 0; font-size: .75rem; }
+.layer-key span { display: flex; align-items: center; gap: 6px; }
+.layer-key span::before { content: ''; flex: none; width: 10px; height: 10px; border-radius: 2px; background: var(--accent); }
+.layer-key span + span::before { background: repeating-linear-gradient(90deg,var(--rib) 0 2px,transparent 2px 4px); }
+.layer-scrub [data-slot=slider-range] { background: var(--accent); }
+.layer-scrub [data-slot=slider-thumb] { width: 16px; height: 16px; border-width: 2px; }
+.layer-dialog { width: min(94vw, 860px); max-width: 94vw; max-height: 96dvh; overflow-y: auto; background: var(--paper); gap: 8px; }
+.layer-dialog .layer-heading { padding-right: 12px; }
+.layer-dialog .layer-paper :is(svg,span) { height: clamp(140px, 96dvh - 260px, 62vw); }
+.layer-notes { border-top: 1px solid var(--line); }
+.layer-notes dd { font-size: .9375rem; overflow-wrap: anywhere; }
 .actions { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; padding-block-start: 14px; }
 #status:not(:empty) { margin-top: 8px; }
 #view-sculpture { display: none; }

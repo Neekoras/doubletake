@@ -1,7 +1,7 @@
 import { strToU8, Zip, ZipDeflate } from 'fflate';
 
 // Use the STL's actual Float32, bed-oriented coordinates, including Pixel relief.
-export function threeMF(bytes, orient) {
+export function threeMF(bytes, orient, ribs=[]) {
   const stl=new DataView(bytes), ids=new Map();
   const count=stl.getUint32(80,true);
   if (!count || bytes.byteLength!==84+50*count) throw Error('Invalid mesh');
@@ -43,12 +43,26 @@ export function threeMF(bytes, orient) {
       faces[3*i+j]=ids.get(key);
     }
   }
+  const firstRib=ids.size;
   ids.clear();
+  // Separate closed shells in one object preserve registration on import.
+  for (const {x,y,w,d,h} of ribs) {
+    for (const z of [0,h]) for (const [a,b] of [[x,y],[x+w,y],[x+w,y+d],[x,y+d]]) {
+      write(`<vertex x="${a}" y="${b}" z="${z}"/>`);
+    }
+  }
   write('</vertices><triangles>');
   for(let i=0;i<faces.length;i+=3) {
     const a=faces[i],b=faces[i+1],c=faces[i+2];
     if (a===b || b===c || c===a) throw Error('Collapsed facet');
     write(`<triangle v1="${a}" v2="${b}" v3="${c}"/>`);
+  }
+  const box=[[0,3,2,1],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]];
+  for (let i=0;i<ribs.length;i++) {
+    const start=firstRib+i*8;
+    for (const [a,b,c,d] of box) {
+      write(`<triangle v1="${start+a}" v2="${start+b}" v3="${start+c}"/><triangle v1="${start+a}" v2="${start+c}" v3="${start+d}"/>`);
+    }
   }
   model.push(strToU8(xml+'</triangles></mesh></object></resources><build><item objectid="1"/></build></model>'),true);
   zip.end();
