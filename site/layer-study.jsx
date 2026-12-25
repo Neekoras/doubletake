@@ -8,6 +8,7 @@ import { ChevronLeft, ChevronRight, Download, Maximize2, Undo2, ZoomIn, ZoomOut 
 import { supportPath } from './supports.mjs';
 import { sectionHeight } from './orient.mjs';
 import { SliceContact } from './slice-contact.jsx';
+import { SliceOptimizer } from './optimize-slice.jsx';
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 
 import { editPose, hasEdits, layoutKey, layoutLimit, matchLayout, planningInputs, recoverLayouts, samePose, updatePreview, validSelection } from './support-layouts.mjs';
@@ -79,6 +80,7 @@ function ShelfCheck({regions,index,select,editor,slot,setSlot,profile,pose,suppo
 function LayerView({pose,layer,setLayer,height,current,supported,editor,expanded=false}) {
   const [w,d]=pose.bounds;
   const {path}=current??{};
+  const heat=current && editor.scan?.row.layer===layer?editor.scan:null;
   const {mode,setMode,selected,ribs,change,undo,canUndo,automatic}=editor;
   const [focus,setFocus]=useState(0);
   const [zoom,setZoom]=useState(null);
@@ -173,7 +175,7 @@ function LayerView({pose,layer,setLayer,height,current,supported,editor,expanded
       <Button size="sm" variant="ghost" disabled={!selected.size} onClick={()=>{change(new Set());setMode('add');}}>Clear</Button>
     </div>}
     <div className="layer-paper">
-      {path || overlay || targets.length || zooming || inspecting ? <svg viewBox={crop.join(' ')} role={zooming || targets.length?'button':'img'} aria-label={zooming?'Choose zoom center':targets.length?`${adding?'Add':'Remove'} rib ${targets.indexOf(cursor)+1} of ${targets.length}. Use arrows to select and Enter to apply.`:`Layer ${layer} from above${overlay?', with removable supports':''}`}
+      {path || overlay || heat || targets.length || zooming || inspecting ? <svg viewBox={crop.join(' ')} role={zooming || targets.length?'button':'img'} aria-label={zooming?'Choose zoom center':targets.length?`${adding?'Add':'Remove'} rib ${targets.indexOf(cursor)+1} of ${targets.length}. Use arrows to select and Enter to apply.`:`Layer ${layer} from above${overlay?', with removable supports':''}`}
         tabIndex={zooming || targets.length?0:undefined} onClick={zooming || targets.length?pick:undefined} onKeyDown={zooming || targets.length?key:undefined}>
         <defs><clipPath id={clipId}><rect x={crop[0]} y={crop[1]} width={crop[2]} height={crop[3]}/></clipPath>
           <pattern id={clipId+'-stripe'} patternUnits="userSpaceOnUse" width={crop[2]/40} height={crop[2]/40} patternTransform="rotate(45)">
@@ -194,6 +196,10 @@ function LayerView({pose,layer,setLayer,height,current,supported,editor,expanded
               <circle r={Math.max(crop[2],crop[3])/28} stroke="var(--ink)" strokeWidth="2" vectorEffect="non-scaling-stroke"/>
             </g>
           </g>}
+          {heat && !mode && <g fill="none" strokeWidth="2">
+            <path data-gaps="" stroke="var(--rib)" vectorEffect="non-scaling-stroke" d={heat.row.heat.map(([x,y,a,b])=>`M${x},${y}L${a},${b}`).join('')}/>
+            {ribs[heat.id] && <path data-suggestion="" stroke="var(--ink)" strokeDasharray="3 2" vectorEffect="non-scaling-stroke" d={supportPath([ribs[heat.id]],d,0)}/>}
+          </g>}
           {adding && targets.length>0 && <path className="rib-guides" d={supportPath(targets.map(i=>ribs[i]),d,height)}/>}
           {cursor!==undefined && <path className="rib-cursor" d={supportPath([ribs[cursor]],d,height)}/>}
         </g>
@@ -201,6 +207,7 @@ function LayerView({pose,layer,setLayer,height,current,supported,editor,expanded
     </div>
     <div className="layer-key" role="status">
       <span>Model</span>
+      {heat && !mode && <div>Amber lines: projected gaps</div>}
       {inspecting && <div>Stripes: shelf{proposal?' · circle: projected rib':''}</div>}
       {supported && <span>{!current?'Planning supports…':current.limited?'Too complex · use slicer supports':editing?`${visible.length} of ${selected.size} ribs on this layer`:pose.overhang?'No reachable ribs · check slicer supports':'No steep overhangs found'}</span>}
     </div>
@@ -251,6 +258,7 @@ function Study({model,factor,profile,mediaCurrent,setup,saveLayouts,exampleName}
   const [layer,setLayer]=useState(1);
   const [region,setRegion]=useState(0);
   const [position,setPosition]=useState(null);
+  const [scan,setScan]=useState(null);
   useLayoutEffect(()=>{setRegion(0);setPosition(null);},[job,index,layer]);
   const connection=useRef(null);
   const activeSetup=useRef(setup);
@@ -419,7 +427,8 @@ function Study({model,factor,profile,mediaCurrent,setup,saveLayouts,exampleName}
       <Button size="sm" variant="outline" onClick={()=>change(plan.automatic)}>Use automatic layout</Button>
     </div>}
     {connection.current.pendingRestore && <FieldDescription role="status">The replaced setup will return when an edited setup slot opens in this preview.</FieldDescription>}
-    <LayerView {...{pose,layer,setLayer,height,current,supported,editor}}/>
+    {supported && pose.fit!=='oversize' && <SliceOptimizer {...{job,options,index,select,editor,plans,layer}} regions={current?.regions} show={setScan} jump={n=>{setMode(null);setLayer(n);}}/>}
+    <LayerView {...{pose,layer,setLayer,height,current,supported}} editor={{...editor,scan}}/>
     <FieldDescription className="flex flex-wrap justify-between gap-x-2 text-xs">
       <span>{profile.layer} mm per layer</span><span>{pose.bounds.map(n=>n.toFixed(2)).join(' × ')} mm</span>
     </FieldDescription>

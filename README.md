@@ -1,5 +1,7 @@
 # Doubletake
 
+[Open the studio](https://shadow.neekoras.com/) · [Download the inspection kit](https://github.com/Neekoras/doubletake/releases/latest/download/shelf-inspection.zip) · [Try the slice optimizer](OPTIMIZE.md)
+
 Each view defines an outline, not a picture pasted on a face. Imagine pushing the front outline straight back and the side outline straight across. The sculpture is the material they share. An image cutout, a drawing and a word all work the same way, so you can mix them in any of nine combinations. A detail at a height where the other view is blank has nothing to intersect.
 
 Try **Key to the City** (image and drawing) or **Safe Passage** (two image cutouts). Turn 90° to see the second reading. **Return to my work** restores the previous design and in-memory editing tools. After a reload the same history entry can restore fitted outlines, but not the original photo or its editing history. A copied example link does not include the return checkpoint.
