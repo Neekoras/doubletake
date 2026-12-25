@@ -1,12 +1,15 @@
 import { buildSculpture } from './masks.mjs';
+import { autosave, detachProject, rememberSetup, resumeProject, unsaved } from './library.jsx';
+import { cacheLayouts, pendingForProject, reloadSetup } from './support-layouts.mjs';
 import { artworkURL, readArtwork } from './artwork.mjs';
 import { showTransport, showWorkbench } from './workbench.jsx';
 import { showPairs } from './pairs.jsx';
 import { examples } from './examples.mjs';
 import { inspectPrint, preparePrint, measurePrint } from './print-check.mjs';
 import { drawProjections } from './projections.mjs';
-import { createRenderer } from './renderer.mjs';
-import { readSettings, settingsURL, printScales } from './settings.mjs';
+import { backgrounds, createRenderer } from './renderer.mjs';
+import { readSettings, settingsURL, printScales, finishes } from './settings.mjs';
+import { printSize } from './size.mjs';
 
 const element = id => document.getElementById(id);
 const stage = element('stage');
@@ -45,7 +48,8 @@ const pointers = new Map();
 const camera = { yaw: 32, pitch: 19, zoom: 1 };
 let settings, model;
 let displayedRevision, displayedWords;
-let savedWork, exampleName, drafts = [{},{}];
+let savedWork, exampleName, projectKey, drafts = [{},{}];
+let setup=reloadSetup(history.state?.doubletakeReturn?.exampleName);
 let customized = false;
 function customize() {
   if (exampleName && !customized) {
@@ -56,6 +60,8 @@ function customize() {
 let art = [null, null], warning = '';
 let conflicts = [];
 let posts = '', pendingPosts = null, postNote = '';
+let acceptedPosts='';
+const recipeReady=()=>!posts || posts===acceptedPosts;
 let postPreview = null, selectedPart = 0;
 const marker = document.createElement('span');
 marker.className = 'part-marker';
@@ -63,6 +69,7 @@ marker.setAttribute('aria-hidden','true');
 marker.hidden = true;
 stage.append(marker);
 function clearPosts() {
+  acceptedPosts='';
   postPreview = null;
   selectedPart = 0;
   posts = '';
@@ -83,7 +90,7 @@ function togglePost(id) {
 function resolvePreview(keep) {
   if (!postPreview || modelFrame || smoothing) return;
   if (keep) {
-    posts = postPreview.recipe;
+    acceptedPosts = posts = postPreview.recipe;
     customize();
   }
   else model = postPreview.before;
@@ -108,10 +115,48 @@ function shareURL() {
   return url;
 }
 // Update before the next animation frame so Copy sees even a just-typed edit.
-let snapshot;
+let snapshot, pendingExport;
 function currentShare() { return snapshot; }
-function trackShare(url) {
-  if (snapshot?.url !== url) snapshot = { url };
+function trackShare(url,action) {
+  if (snapshot?.url === url) return;
+  snapshot = { url };
+  if (!pendingExport) return;
+  // Address normalization can reorder the same parameters on refresh.
+  const key=exportKey(url);
+  if (key===pendingExport.key) return;
+  // A text edit can implicitly clear letter offsets or posts. The already
+  // named print snapshot still belongs to the originally requested words.
+  if (action==='camera' || ((action==='text' || action==='appearance') && pendingExport.kind!=='proof sheet')) {
+    pendingExport.key=key;
+    return;
+  }
+  pendingExport.controller.abort();
+}
+
+function exportKey(url) {
+  if (!url) return null;
+  const {searchParams,hash}=new URL(url);
+  searchParams.sort();
+  return searchParams.toString()+hash;
+}
+
+async function prepareExport(kind,controller,onName) {
+  requireFinishedModel();
+  const job={controller,kind,key:exportKey(snapshot.url)};
+  pendingExport=job;
+  try {
+    if (kind==='proof sheet') {
+      // Canvas encoding cannot be interrupted, but it need not hold the UI lock.
+      const canceled=new Promise((_,reject)=>{
+        controller.signal.onabort=()=>reject(controller.signal.reason);
+      });
+      await Promise.race([downloadSheet(controller.signal),canceled]);
+    }
+    else await download(kind,controller.signal,onName);
+  } finally {
+    controller.signal.onabort=null;
+    if (pendingExport===job) pendingExport=null;
+  }
 }
 function setArt(i, item) {
   customize();
@@ -135,6 +180,7 @@ let revealing = false;
 let linked = false;
 let inspecting = false;
 let revision = 0;
+let editNumber = 0, deferredSave;
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const wrap = yaw => ((yaw % 360) + 360) % 360;
@@ -206,8 +252,10 @@ function tryAddress(url,checkpoint) {
 function writeAddress(url, attempt = 0) {
   clearTimeout(addressRetry);
   const before = location.href;
-  const checkpoint = savedWork && {url:savedWork.url,exampleName,customized};
+  // A broken artwork link can lead to an example without a return address.
+  const checkpoint = exampleName && {url:savedWork?.url ?? null,exampleName,customized};
   addressStale = !tryAddress(url,checkpoint);
+  if (!addressStale && before!==location.href && (setup.layouts.length || setup.legacy)) cacheLayouts(setup.layouts,setup.legacy,exampleName);
   if (!addressStale || attempt === 3) return;
   addressRetry = setTimeout(() => {
     // Later writes and navigation cancel this timer. A restored legacy
@@ -218,11 +266,65 @@ function writeAddress(url, attempt = 0) {
   }, [1000, 5000, 25000][attempt]);
 }
 
-function saveSettings() {
+function saveProject(supportDescription) {
+  editNumber++;
+  deferredSave=null;
+  if (invalidLink) return;
+  if (exampleName) {
+    if (supportDescription) rememberSetup(setup,capture(),supportDescription);
+    return;
+  }
+  // A post proposal starts only on an accepted mesh. capture() contains
+  // the committed posts, never pendingPosts or postPreview.recipe. Keep
+  // saving appearance edits even if the proposal is later abandoned.
+  if (!recipeReady()) {
+    if (smoothing) deferredSave=revision;
+    unsaved();
+    return;
+  }
+  autosave(capture(),false,supportDescription,setup.legacy,()=>addressStale && !exampleName ? location.href : undefined);
+}
+
+function saveSettings(action) {
+  saveProject();
   if (invalidLink) return;
   const url = shareURL();
-  trackShare(postPreview || pendingPosts!==null || model?.invalidPosts ? null : url.href);
+  trackShare(postPreview || pendingPosts!==null || !recipeReady() ? null : url.href,action);
   writeAddress(url);
+}
+
+function capture() {
+  return {settings:{...settings},art:[...art],drafts:drafts.map((d,i)=>({artwork:art[i] ?? d.artwork})),posts,linked,
+    ...(setup.layouts.length?{layouts:setup.layouts}:{})};
+}
+
+function projectURL(design) {
+  const url=artworkURL(settingsURL(location.href,design.settings),design.art);
+  url.searchParams.delete('posts');
+  if (design.posts) url.searchParams.set('posts',design.posts);
+  return url;
+}
+
+function openProject(design,id) {
+  if (!tryAddress(projectURL(design),null)) return false;
+  clearTimeout(addressRetry);
+  cancelMotion();
+  clearPosts();
+  savedWork=exampleName=null;
+  projectKey=id;
+  invalidLink=addressStale=customized=false;
+  ({settings,art,drafts,posts,linked}=design);
+  setup={layouts:design.layouts??[],legacy:pendingForProject(id)};
+  cacheLayouts(setup.layouts,setup.legacy);
+  // Only validated recipes enter the library. A transient worker failure
+  // cannot invalidate that provenance or prevent saving a finish change.
+  acceptedPosts=posts;
+  revision++;
+  inspecting=!!(posts || settings.product || settings.target);
+  Object.assign(camera,{yaw:32,pitch:19,zoom:1});
+  refreshModel();
+  if(settings.isCycling) cycle();
+  return true;
 }
 
 function showPrintModel() {
@@ -276,7 +378,7 @@ function refreshPrint(profilesReady = false) {
       if (pendingPosts !== null) {
         if (mesh && !mesh.invalidPosts) {
           if (pendingPosts.length > posts.length) postPreview = {recipe:mesh.recipe,before:model};
-          else posts = mesh.recipe;
+          else acceptedPosts = posts = mesh.recipe;
           pendingPosts = null;
           if (!postPreview) saveSettings();
         } else {
@@ -287,8 +389,10 @@ function refreshPrint(profilesReady = false) {
         }
       }
       if (mesh) {
+        if (!postPreview) acceptedPosts=mesh.invalidPosts ? '' : posts;
         if (mesh.invalidPosts) warning = 'These posts no longer match this shape. Remove them to continue.';
         model = mesh;
+        if (deferredSave===revision && !mesh.invalidPosts) saveProject();
         preparedPrint = {parts:mesh.parts, floating:mesh.floating, highlighted:new Set()};
       } else {
         model = {edges:sourceModel.edges,cubes:[]};
@@ -331,12 +435,17 @@ function present() {
 }
 
 function refreshEditor() {
+  // An IndexedDB read may finish after navigation, a local-only edit or a
+  // new uncommitted gesture. Only the initiating editor may switch designs.
+  const atRevision=revision, atEdit=editNumber;
+  const canRestore=()=>revision===atRevision && editNumber===atEdit && !postPreview &&
+    pendingPosts===null && !document.querySelector('[role="dialog"]');
   const { parts, floating, removed, bridges, hasBase } = preparedPrint;
-  if (inspecting && parts && !settings.smooth) preparedPrint.dimensions ??= measurePrint(preparedPrint.model);
+  if (parts && !settings.smooth && preparedPrint.model?.cubes?.length) preparedPrint.dimensions ??= measurePrint(preparedPrint.model);
   const available = { repair: printAnalysis.removableParts, bridge: printAnalysis.floatingParts, base: printAnalysis.groundedParts >= 2 };
   const notes = [];
-  const unsafeScale = !smoothing && model.invalidScales?.includes(settings.printScale);
-  const nearestScale = unsafeScale && printScales.filter(s=>!model.invalidScales.includes(s))
+  const {factor,unsafeScale} = printSize(model,settings);
+  const nearestScale = unsafeScale && printScales.filter(s=>!model.invalidScales?.includes(s))
     .sort((a,b)=>Math.abs(a-settings.printScale)-Math.abs(b-settings.printScale))[0];
   if (removed) notes.push(`Removed ${removed} ${removed === 1 ? 'part' : 'parts'}. Both message silhouettes match the original.`);
   if (bridges) notes.push('Connected floating parts without changing either silhouette.');
@@ -352,18 +461,45 @@ function refreshEditor() {
     if (!floating && parts > 1) notes.push('Separate parts touch the bed. Try adding a base.');
     else if (parts===1 && !floating) notes.push('One connected part. Check adhesion and supports in your slicer.');
   }
-  trackShare(invalidLink || model.invalidPosts || postPreview || pendingPosts !== null || (posts && smoothing) ? null : shareURL().href);
+  trackShare(invalidLink || !recipeReady() || postPreview || pendingPosts !== null || (posts && smoothing) ? null : shareURL().href);
+  const finished=finishedModel();
   showWorkbench({
-    dimensions: inspecting ? preparedPrint.dimensions : null,
-    settings: { ...settings }, linked, revision, update, example, inspect, download, downloadSheet,
-    drafts, exampleName, customized, returnToWork:savedWork && returnToWork,
+    finished,
+    setup,saveLayouts(owner,layouts,recovery,supportDescription,confirmOnly=false) {
+      if (owner!==setup || atRevision!==revision || finished!==finishedModel()) return false;
+      if (confirmOnly) {
+        if (exampleName && layouts===setup.layouts) rememberSetup(setup,capture(),supportDescription);
+        return true;
+      }
+      if (recovery) setup={layouts,legacy:[...recovery.overflow,...setup.legacy.filter(item=>JSON.parse(item.key)[1]!==recovery.mesh)]};
+      else setup.layouts=layouts;
+      const cached=cacheLayouts(layouts,setup.legacy,exampleName);
+      if (exampleName && !customized) {
+        customize();
+        writeAddress(shareURL());
+      }
+      saveProject(supportDescription);
+      refreshEditor();
+      return cached;
+    },
+    mediaCurrent:()=>finished && finished===finishedModel() && atEdit===editNumber && atRevision===revision,
+    capture:snapshot.url ? capture : null, restore:(design,id)=>canRestore() && openProject(design,id),
+    dimensions: preparedPrint.dimensions,
+    settings: { ...settings }, linked, revision, update, example, inspect, download:prepareExport, downloadLoop,
+    drafts, exampleName, projectKey, customized, returnToWork:savedWork && returnToWork,
     restoredCheckpoint:savedWork && !savedWork.settings,
     returnBlocked:savedWork?.blocked==='editor',
     art: [...art], setArt, warning, url: snapshot.url, snapshot, currentShare,
     conflicts, applyFixes, addressStale,
     print: { parts, floating, notes: notes.join(' '), available, open: inspecting, smoothing,
-      unsafeScale, nearestScale,
-      islands:model.islands, togglePost, postNote, invalidPosts:model.invalidPosts,
+      sample: inspecting ? finished : null,
+      factor, unsafeScale:!smoothing && unsafeScale, nearestScale,
+      optimize: !posts && settings.smooth && canRestore() ? changes=>{
+        if (!canRestore() || smoothing || modelFrame || posts) return;
+        Object.assign(settings,changes);
+        customize(); saveSettings(); refreshModel();
+      } : null,
+      islands:model.islands, togglePost, postNote, invalidPosts:!recipeReady() && !smoothing,
       preview:postPreview && model, resolvePreview, selectedPart,
       selectPart(i) { selectedPart=i; requestRender(); refreshEditor(); },
       bounds: model.indices ? [0,2,1].map(i=>model.edges[i][1]*2) : null },
@@ -371,7 +507,8 @@ function refreshEditor() {
 }
 
 function refreshColor() {
-  renderer.setColor(settings.color);
+  renderer.setColor(settings.color,settings);
+  stage.style.backgroundColor=backgrounds[settings.environment] ?? '';
   requestRender();
 }
 
@@ -401,7 +538,11 @@ function refreshModel() {
 function queueModelRefresh() {
   // Invalidate now: the worker can reply before the next animation frame.
   if (smoothJob) cancelSmooth();
-  if (!modelFrame) modelFrame = requestAnimationFrame(refreshModel);
+  if (!modelFrame) {
+    modelFrame = requestAnimationFrame(refreshModel);
+    // Invalidate media now, even if a recorder finishes before that frame.
+    refreshEditor();
+  }
 }
 
 function update(key, value, reason) {
@@ -414,21 +555,30 @@ function update(key, value, reason) {
     saveSettings();
     return refreshModel();
   }
-  if (settings[key]===value && key!=='link-fonts') return;
-  if (key !== 'color' && key !== 'printScale' && key !== 'link-fonts' && settings[key]!==value) clearPosts();
+  if (key==='printScale' && settings.target) delete settings.target;
+  else if (settings[key]===value && key!=='link-fonts') return;
+  if (key==='smooth' && !value) delete settings.product;
+  const appearance=key==='color' || Object.hasOwn(finishes,key);
+  if (!appearance && !['printScale','target','link-fonts'].includes(key) && settings[key]!==value) clearPosts();
   if (key === 'link-fonts') {
     linked = value;
-    if (!linked || settings.font1 === settings.font2) return refreshEditor();
+    if (!linked || settings.font1 === settings.font2) {
+      saveProject();
+      return refreshEditor();
+    }
     clearPosts();
     settings.font2 = settings.font1;
   } else {
     settings[key] = value;
+    if (key==='product' && !value) delete settings.product;
+    if (key.startsWith('message')) delete settings[`offsets${key.at(-1)}`];
+    if ((key.startsWith('weight') || key.startsWith('offsets')) && !value || value===finishes[key]?.[0]) delete settings[key];
     if (linked && (key === 'font1' || key === 'font2')) settings.font1 = settings.font2 = value;
   }
   customize();
-  saveSettings();
-  if (key === 'printScale') return refreshEditor();
-  if (key === 'color') {
+  saveSettings(appearance?'appearance':key.startsWith('message')?'text':undefined);
+  if (key === 'printScale' || key==='target') return refreshEditor();
+  if (appearance) {
     refreshColor();
     refreshEditor();
   } else if (settings.smooth && key==='spacing' && (reason==='drag' || reason==='track-press')) {
@@ -525,7 +675,11 @@ function initialSettings(search) {
   return initial;
 }
 
-function restoreSettings() {
+function restoreSettings(returning=false) {
+  detachProject();
+  if (revision) setup=returning===true?reloadSetup():{layouts:[]};
+  if (!setup.legacy) cacheLayouts(setup.layouts,undefined,history.state?.doubletakeReturn?.exampleName);
+  projectKey=null;
   savedWork = exampleName = null;
   customized = false;
   const checkpoint = history.state?.doubletakeReturn;
@@ -533,9 +687,13 @@ function restoreSettings() {
     const target = new URL(checkpoint.url);
     if (target.origin===location.origin && target.pathname===location.pathname) {
       savedWork = {url:target.href};
-      exampleName = checkpoint.exampleName;
-      customized = checkpoint.customized;
     }
+  }
+  if (savedWork || checkpoint?.url===null) {
+    exampleName = checkpoint.exampleName;
+    // A reload can interrupt the history retry after the tab saved edits.
+    // Examples start with no layouts, so a recovered setup is itself an edit.
+    customized = checkpoint.customized || setup.layouts.length>0;
   }
   drafts = [{},{}];
   clearTimeout(addressRetry);
@@ -555,7 +713,7 @@ function restoreSettings() {
   revision++;
   linked = false;
   inspecting = Boolean(posts || settings.repair || settings.base || settings.bridge);
-  if (settings.printScale !== 100) inspecting = true;
+  if (settings.printScale !== 100 || settings.target || settings.product) inspecting = true;
   refreshModel();
   if (settings.isCycling) cycle();
 }
@@ -583,8 +741,12 @@ function returnToWork() {
   savedWork = exampleName = null;
   customized = false;
   edit.focus();
-  if (!previous.settings) return restoreSettings();
-  ({settings,art,posts,linked,inspecting,drafts} = previous);
+  if (!previous.settings) {
+    restoreSettings(true);
+    return resumeSavedWork();
+  }
+  ({settings,art,posts,acceptedPosts,linked,inspecting,drafts,setup} = previous);
+  cacheLayouts(setup.layouts,setup.legacy);
   Object.assign(camera,previous.camera);
   revision++;
   refreshModel();
@@ -592,10 +754,11 @@ function returnToWork() {
 }
 
 function example(pair, options = examples[pair] ?? {}) {
-  if (customized && !window.confirm('Replace your edits to this example? Your original work will still be available.')) return;
+  if (customized && !window.confirm('Replace your edits to this example?'+(savedWork?' Your original work will still be available.':''))) return;
   customized = false;
-  if (!invalidLink && !savedWork) {
-    savedWork = {settings:{...settings},art,posts,linked,inspecting,drafts,camera:{...camera},url:addressStale?shareURL().href:location.href};
+  if (!invalidLink && !exampleName && !savedWork) {
+    savedWork = {settings:{...settings},art,posts,acceptedPosts,linked,inspecting,drafts,setup,camera:{...camera},url:addressStale?shareURL().href:location.href};
+    cacheLayouts(setup.layouts,setup.legacy,false,savedWork.url);
   }
   // Reset from the original work, never from edits to the last example.
   if (savedWork) {
@@ -604,6 +767,8 @@ function example(pair, options = examples[pair] ?? {}) {
     linked = savedWork.linked ?? false;
   }
   exampleName = pair;
+  setup={layouts:[]};
+  cacheLayouts([],undefined,true);
   drafts = [{},{}];
   clearPosts();
   invalidLink = false;
@@ -616,11 +781,14 @@ function example(pair, options = examples[pair] ?? {}) {
     Object.assign(camera,{yaw:0,pitch:0});
   }
   [settings.message1, settings.message2] = pair.split('/');
+  for (const key of ['offsets1','offsets2','weight1','weight2']) delete settings[key];
   revision++;
   camera.zoom = 1;
   settings.repair = settings.bridge = false;
   settings.base = Boolean(options.base);
   settings.printScale = 100;
+  delete settings.product;
+  delete settings.target;
   if (options.font) settings.font1 = settings.font2 = options.font;
   if (options.pixel) settings.smooth = false;
   if (options.inspect) inspecting = true;
@@ -687,7 +855,7 @@ function rotate(value) {
 function setCycling(enabled) {
   cancelMotion();
   settings.isCycling = enabled;
-  saveSettings();
+  saveSettings('camera');
   refreshEditor();
   requestRender();
   if (settings.isCycling) cycle();
@@ -758,35 +926,53 @@ document.addEventListener('keydown', event => {
   }
 });
 
-function requireFinishedModel() {
-  if (modelFrame) refreshModel();
-  if (smoothing || postPreview || !hasSolid() || warning) throw new Error('Incomplete sculpture');
+function finishedModel() {
+  return !warning && !modelFrame && !smoothing && !postPreview && pendingPosts===null && recipeReady() && hasSolid() ? model : null;
 }
 
-async function downloadSheet() {
+function requireFinishedModel() {
+  if (modelFrame) refreshModel();
+  if (!finishedModel()) throw new Error('Incomplete sculpture');
+}
+
+async function downloadLoop() {
   requireFinishedModel();
-  const specimen = {model, labels:[...displayedWords], color:settings.color, scale:settings.printScale/100};
+  const specimen=model, finish={...settings};
+  const {turntable}=await import('./turntable.mjs');
+  saveMedia(await turntable(specimen,finish),'doubletake-reveal.gif');
+}
+
+async function downloadSheet(signal) {
+  const specimen = {model, labels:[...displayedWords], color:settings.color, finish:{...settings}, scale:printSize(model,settings).factor};
   const {proofSheet} = await import('./sheet.mjs');
-  const blob = await proofSheet(specimen);
+  signal.throwIfAborted();
+  const blob=await proofSheet(specimen);
+  signal.throwIfAborted();
+  saveMedia(blob,'doubletake-proof-sheet.png');
+}
+
+function saveMedia(blob,filename) {
   const url = URL.createObjectURL(blob);
   try {
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'doubletake-proof-sheet.png';
+    link.download = filename;
     link.click();
   } finally {
     setTimeout(()=>URL.revokeObjectURL(url),30000);
   }
 }
 
-async function download() {
-  requireFinishedModel();
-  if (model.invalidScales?.includes(settings.printScale)) throw new Error('Unsafe STL scale');
+async function download(format,signal,onName) {
+  const {unsafeScale,factor}=printSize(model,settings);
+  if (unsafeScale) throw new Error('Unsafe STL scale');
   const filename = [reading(0), reading(1)].join('_').toLowerCase().replaceAll(' ', '-');
+  onName(`${filename}.${format.toLowerCase()}`);
   const worker = new Worker(new URL('./export-worker.mjs', import.meta.url), { type: 'module' });
   let timeout;
   try {
     const bytes = await new Promise((resolve, reject) => {
+      signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
       // A terminated or unresponsive worker may never send an error event.
       timeout = setTimeout(() => reject(new Error('STL export timed out')), 90000);
       worker.onmessage = event => resolve(event.data);
@@ -795,17 +981,18 @@ async function download() {
         event.preventDefault();
         reject(event.error);
       };
-      worker.postMessage({ ...model, factor: settings.printScale / 100 });
+      worker.postMessage({ ...model, factor, format });
     });
+    signal.throwIfAborted();
     // Binary STL: 80-byte header, little-endian count, 50 bytes per triangle.
     if (!(bytes instanceof ArrayBuffer) || bytes.byteLength < 134 ||
-        bytes.byteLength !== 84 + 50 * new DataView(bytes).getUint32(80, true)) {
+        (format==='3MF' ? new DataView(bytes).getUint32(0)!==0x504b0304 : bytes.byteLength !== 84 + 50 * new DataView(bytes).getUint32(80, true))) {
       throw new Error('Incomplete STL');
     }
-    const url = URL.createObjectURL(new Blob([bytes], { type: 'model/stl' }));
+    const url = URL.createObjectURL(new Blob([bytes], { type: format==='3MF'?'model/3mf':'model/stl' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = `${filename}.stl`;
+    link.download = `${filename}.${format.toLowerCase()}`;
     setTimeout(() => URL.revokeObjectURL(url), 30000);
     link.click();
   } finally {
@@ -830,8 +1017,20 @@ reducedMotion.addEventListener('change', () => {
   }
   requestRender();
 });
-window.addEventListener('popstate', restoreSettings);
+window.addEventListener('popstate', () => restoreSettings());
 new ResizeObserver(requestRender).observe(stage);
 const projectionObserver = new ResizeObserver(refreshProjections);
 for (const canvas of [...proofs, ...projectionCanvases]) projectionObserver.observe(canvas);
 restoreSettings();
+function resumeSavedWork() {
+  // Reloading an example must leave the original pointer for Return to my work.
+  if (exampleName) return;
+  const initialSetup=setup,initialRevision=revision,initialEdit=editNumber;
+  resumeProject(invalidLink?[]:setup.layouts,(design,id,staleAddress)=>{
+    if (setup!==initialSetup || revision!==initialRevision || editNumber!==initialEdit || exampleName ||
+        postPreview || pendingPosts!==null || document.querySelector('[role="dialog"]') ||
+        (!staleAddress && exportKey(projectURL(design))!==exportKey(shareURL()))) return false;
+    return openProject(design,id);
+  });
+}
+resumeSavedWork();

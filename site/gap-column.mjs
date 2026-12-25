@@ -7,7 +7,7 @@ export function gapColumn(pair, conflicts, step, settings) {
   const mask = pair[empty].mask, other = 1 - empty;
   const opposite = pair[other]?.mask;
   const text = !opposite && textRows(settings[`message${other + 1}`], settings.spacing,
-    settings[`font${other + 1}`], mask.length).rows;
+    settings[`font${other + 1}`], mask.length,settings[`weight${other+1}`],settings[`offsets${other+1}`]).rows;
   function overlaps(y) {
     if (y < 1 || y >= mask.length) return false;
     if (text) return text[y].some(x => text[y - 1].includes(x));

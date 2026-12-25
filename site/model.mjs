@@ -1,21 +1,21 @@
-import { fontGrid } from './alphabet.mjs';
+import { fontGrid, gap } from './alphabet.mjs';
 import { smoothSTL } from './triangles.mjs';
 
 export const printRelief = 0.04;
 
-function layout(message, spacing, font, height) {
+function layout(message, spacing, font, height, weight=0, offsets) {
   const { masks, height: fontHeight } = font;
-  const cellSize = 7 / fontHeight;
+  const cellSize = 7 / fontHeight * font.stretch;
   const letters = [];
   const edges = [0];
   const advance = distance => edges.push(edges.at(-1) + distance);
   for (const [index, letter] of [...message].entries()) {
-    if (index) advance(1 + spacing / 2);
+    if (index) advance(gap(spacing,offsets,index));
     if (letter === ' ') {
       advance(3);
       continue;
     }
-    const mask = masks[letter];
+    const mask = weight ? masks[letter].map(row=>[...row,'.'].map((v,i)=>v==='#' || row[i-1]==='#'?'#':'.').join('')) : masks[letter];
     const rows = height === fontHeight ? mask : Array.from({ length: height },
       (_, row) => mask[Math.floor(row * fontHeight / height)]);
     const width = rows[0].length;
@@ -51,12 +51,12 @@ function sliceLetters(letters, count) {
   return slices;
 }
 
-export function createModel(message1, message2, spacing = 0, { font1 = 'classic', font2 = 'classic' } = {}) {
+export function createModel(message1, message2, spacing = 0, { font1 = 'classic', font2 = 'classic', weight1,weight2,offsets1,offsets2 } = {}) {
   const frontFont = fontGrid(font1);
   const sideFont = fontGrid(font2);
   const height = Math.max(frontFont.height, sideFont.height);
-  const front = layout(message1, spacing, frontFont, height);
-  const side = layout(message2, spacing, sideFont, height);
+  const front = layout(message1, spacing, frontFont, height,weight1,offsets1);
+  const side = layout(message2, spacing, sideFont, height,weight2,offsets2);
   const edges = [front.edges, Array.from({ length: height + 1 }, (_, i) => i * 7 / height), side.edges];
   const cubes = [];
   if (front.letters.length && side.letters.length) {
@@ -73,8 +73,8 @@ export function createModel(message1, message2, spacing = 0, { font1 = 'classic'
   return { cubes, edges };
 }
 
-export function textRows(message, spacing, font, height) {
-  const { letters, edges } = layout(message, spacing, fontGrid(font), height);
+export function textRows(message, spacing, font, height,weight,offsets) {
+  const { letters, edges } = layout(message, spacing, fontGrid(font), height,weight,offsets);
   const rows = Array.from({ length: height }, () => []);
   for (const { rows: glyph, start } of letters) {
     glyph.forEach((line, y) => {

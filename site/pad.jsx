@@ -8,10 +8,12 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Slider } from '@/components/ui/slider';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { mountPad, size } from './ink.mjs';
+import { gridStep, shapeTools } from './drawing.mjs';
 import { tips } from './nibs.mjs';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { restoreInk } from './artwork.mjs';
 import { remember, recover } from './draft.mjs';
+import './drawing.css';
 
 function hasAlpha(image) {
   for (let i = 3; i < image.data.length; i += 4) if (image.data[i]) return true;
@@ -56,6 +58,15 @@ function Tip({ nib, className }) {
 }
 
 const nibs = Object.keys(tips).map(value => ({value, label: value[0].toUpperCase() + value.slice(1)}));
+const render = ({source,adjust:a,edits}) => renderPhoto(source,a.detail,a.contrast,a.invert,edits,a.clean);
+const operations = [['Smaller',{x:.9,y:.9}],['Larger',{x:1.1,y:1.1}],['Wider',{x:1.1}],['Narrower',{x:.9}],['Rotate left',{angle:-15}],['Rotate right',{angle:15}],['Flip across',{x:-1}],['Flip vertically',{y:-1}]];
+const descriptions = {
+  crop: 'Crop · Drag around the area to keep.', hand: 'Pan · Zoom in, then drag to move.',
+  fill: 'Fill · Tap a gap or Shift-click to remove connected ink.', remove: 'Remove ink · Tap a connected area to erase it.',
+  line: 'Line · Drag freely or hold Shift to snap to 45° steps.', erase: 'Eraser · Drag to remove ink.',
+  curve: 'Curve · Drag between the endpoints, then tap or drag to set the bend.',
+  rectangle: 'Rectangle · Drag between opposite corners.', ellipse: 'Ellipse · Drag across the area the ellipse should fit.',
+};
 
 export function Pad({ name, initial, close, apply, draftKey = name }) {
   const pad = useRef(null);
@@ -65,12 +76,16 @@ export function Pad({ name, initial, close, apply, draftKey = name }) {
   const [diameter, setDiameter] = useState(46);
   const [smoothing, setSmoothing] = useState(60);
   const [mirror, setMirror] = useState(false);
+  const [snap, setSnap] = useState(false);
+  const [layer, setLayer] = useState(0);
+  const [curvePending, setCurvePending] = useState(false);
   const [nib, setNib] = useState('round');
   const [sizing, setSizing] = useState(false);
   const [paper, setPaper] = useState({});
   const [pngError, setPngError] = useState(false);
   const options = useRef(null);
-  options.current = { tool, remove, diameter, smoothing, pressure: true, mirror, nib };
+  options.current = { tool, remove, diameter, smoothing, pressure: true, mirror, nib, snap, layer, onCurvePending: setCurvePending };
+  useEffect(() => { pad.current?.cancelCurve(); }, [tool, diameter, mirror, snap, layer]);
   const kind = paper.metadata?.kind ?? 'draw';
   const photo = kind === 'image';
   const [draft, setDraft] = useState(() => recover(draftKey));
@@ -81,6 +96,7 @@ export function Pad({ name, initial, close, apply, draftKey = name }) {
   const cancelButton = useRef(null);
   const [busy, setBusy] = useState(false);
   const [reference, showReference] = useState(false);
+  const [opacity,setOpacity] = useState(42);
   const group = useRef(null);
   const { source, adjust, edits } = paper.metadata ?? {};
   const original = useCallback(node => {
@@ -130,7 +146,7 @@ export function Pad({ name, initial, close, apply, draftKey = name }) {
       if (controller.signal.aborted) return;
       const image = renderPhoto(next, 50, !next.matte, false);
       pad.current.zoom(0);
-      pad.current.replace(image, false, { kind: 'image', source: next, adjust: { detail: 50, contrast: !next.matte, invert: false } });
+      pad.current.replace(image, false, { render, kind: 'image', source: next, adjust: { detail: 50, contrast: !next.matte, invert: false } });
       setStatus('');
     } catch (error) {
       if (!controller.signal.aborted) setStatus(error instanceof DOMException ? 'Could not read this image.' : error.message);
@@ -142,8 +158,8 @@ export function Pad({ name, initial, close, apply, draftKey = name }) {
     }
   }
   function tune(change) {
-    const next = { ...adjust, ...change };
-    pad.current.replace(renderPhoto(source, next.detail, next.contrast, next.invert, edits), false, { kind, source, adjust: next, edits }, group.current);
+    const next = { render, kind, source, adjust:{ ...adjust, ...change }, edits };
+    pad.current.replace(render(next), false, next, group.current);
   }
   const canvas = useCallback(node => {
     node.tabIndex = -1; // Keep menu and keyboard paste inside the popup after a stroke.
@@ -161,8 +177,8 @@ export function Pad({ name, initial, close, apply, draftKey = name }) {
       }
     });
     pad.current.replace(initial?.image ?? (initial?.mask && restoreInk(initial.originalMask ?? initial.mask, initial.aspect)), true,
-      { kind: initial?.kind ?? 'draw', source: initial?.source, adjust: initial?.adjust, edits: initial?.edits }, null,
-      initial && { mask: initial.mask, aspect: initial.aspect });
+      { render, kind: initial?.kind ?? 'draw', source: initial?.source, adjust: initial?.adjust, edits: initial?.edits }, null,
+      initial && { mask: initial.mask, aspect: initial.aspect }, initial?.layers);
     return () => pad.current.destroy();
   }, [initial, draftKey]);
   function shortcut(event) {
@@ -187,7 +203,11 @@ export function Pad({ name, initial, close, apply, draftKey = name }) {
     document.addEventListener('keydown', shortcut);
     return () => document.removeEventListener('keydown', shortcut);
   }, []);
-  return <Dialog open onOpenChange={open => { if (!open) close(); }}>
+  return <Dialog open onOpenChange={(open, event) => {
+    if (open) return;
+    if (event.reason === 'escape-key' && pad.current.cancelCurve()) event.cancel();
+    else close();
+  }}>
     <DialogContent className="ink-dialog" data-photo={!!source}
       onPaste={transfer} onDragOver={transfer} onDrop={transfer}>
       <div className="ink-heading">
@@ -200,23 +220,26 @@ export function Pad({ name, initial, close, apply, draftKey = name }) {
           }} />
         </div>
         {pngError && <p role="alert">Could not prepare the PNG. Try again.</p>}
-        <DialogDescription>{({ crop: 'Crop · Drag around the area to keep.', hand: 'Pan · Zoom in, then drag to move.', fill: 'Fill · Tap a gap or Shift-click to remove connected ink.', remove: 'Remove ink · Tap a connected area to erase it.', line: 'Line · Drag freely or hold Shift to snap to 45° steps.', erase: 'Eraser · Drag to remove ink.' })[mode] || (photo ? 'Photos stay here. Links include only the shape.' : 'Brush · Draw with a finger, mouse or pen.')}</DialogDescription>
+        <DialogDescription>{descriptions[mode] || (photo ? 'Photos stay here. Links include only the shape.' : 'Brush · Draw with a finger, mouse or pen.')}</DialogDescription>
       </div>
       {initial?.corrected && !draft && <p className="ink-resume">This shape has fitted fixes. Changing its pixels refits this view without those fixes.</p>}
       {draft && <div className="ink-row ink-resume">
-        <Button variant="outline" onClick={() => pad.current.replace(draft, false, { kind: 'draw' })}>Resume sketch</Button>
+        <Button variant="outline" onClick={() => { setLayer(0); pad.current.replace(draft, false, { kind: 'draw' }); }}>Resume sketch</Button>
         <Button variant="ghost" onClick={() => { remember(draftKey, null); setDraft(null); }}>Discard draft</Button>
       </div>}
       {saved === false && <span className="ink-resume" role="status">Draft storage unavailable. Apply before leaving.</span>}
       <div className="ink-upload">
         <div className="ink-row">
-          <input ref={picker} hidden type="file" accept="image/png,image/webp,image/jpeg" aria-label="Choose photo" onChange={upload} />
+          <input ref={picker} hidden type="file" accept="image/png,image/webp,image/jpeg,image/svg+xml,.svg" aria-label="Choose photo" onChange={upload} />
           <Button ref={choose} variant="outline" onClick={() => picker.current.click()}><ImagePlus data-icon="inline-start" />{source ? 'Replace' : 'Choose image'}</Button>
+          {!source && !busy && <span className="text-xs">Photo or outlined SVG</span>}
           {busy && <Button ref={cancelButton} variant="outline" aria-label="Cancel import" onClick={cancelImport}>Cancel</Button>}
           {source && <Toggle variant="outline" pressed={reference} onPressedChange={showReference} aria-label="Show original photo">Original</Toggle>}
+          {source && <Toggle variant="outline" pressed={!!adjust.clean} onPressedChange={clean=>tune({clean})}>Smooth edges</Toggle>}
           {photo && <Button variant="outline" disabled={busy} onClick={() => {
             pad.current.zoom(0);
             pad.current.replace(null, false, { kind: 'draw' });
+            setLayer(0);
             setTool('brush');
             setStatus('');
           }}>Start blank</Button>}
@@ -227,6 +250,47 @@ export function Pad({ name, initial, close, apply, draftKey = name }) {
           {source.matte && <Button variant="outline" onClick={() => tune({ contrast: !adjust.contrast })}>{adjust.contrast ? 'Cutout' : 'Contrast'}</Button>}
           <Button variant="outline" aria-pressed={adjust.invert} onClick={() => tune({ invert: !adjust.invert })}>Invert</Button>
         </div>}
+        {source && reference && <div className="ink-row">
+          <div className="ink-setting">Reference · {opacity}%<Slider min={5} max={95} value={opacity} onValueChange={setOpacity} thumbProps={{'aria-label':'Reference opacity'}} /></div>
+          <Button variant="outline" disabled={busy} onClick={()=>{pad.current.replace(null);setTool('brush');}}>Trace from blank</Button>
+        </div>}
+        <div className="ink-disclosures">
+          <details className="arrange" onToggle={e=>{if(!e.currentTarget.open && mode==='move') setTool('brush');}}>
+            <summary>Transform artwork</summary>
+            <div className="flex flex-wrap gap-1">
+              <Button size="sm" variant="outline" aria-pressed={mode==='move'} onClick={()=>setTool(mode==='move'?'brush':'move')}>Move</Button>
+              {operations.map(([title,change])=><Button size="sm" variant="outline" key={title} disabled={!paper.hasInk || busy} onClick={()=>pad.current.arrange(change)}>{title}</Button>)}
+            </div>
+            <p>Drag with Move. The canvas clips edges. The sculpture fits the ink, so use Wider or Narrower to change proportions.</p>
+          </details>
+          <details className="arrange ink-advanced" onToggle={event => {
+            if (event.currentTarget.open) return;
+            if (shapeTools.includes(tool)) setTool('brush');
+            setSnap(false);
+            setLayer(0);
+          }}>
+            <summary>Advanced</summary>
+            <div className="ink-advanced-controls">
+              <ToggleGroup value={[tool]} spacing={0} variant="outline" size="sm" aria-label="Shape tool" onValueChange={([next]) => next && setTool(next)}>
+                <ToggleGroupItem value="curve">Curve</ToggleGroupItem>
+                <ToggleGroupItem value="rectangle">Rectangle</ToggleGroupItem>
+                <ToggleGroupItem value="ellipse">Ellipse</ToggleGroupItem>
+              </ToggleGroup>
+              <div className="flex flex-wrap gap-1">
+                <Toggle variant="outline" size="sm" pressed={snap} onPressedChange={setSnap} title="Snap lines, shapes and crops to the grid">Snap to grid</Toggle>
+                {tool === 'curve' && <Button variant="ghost" size="sm" disabled={!curvePending} onClick={() => pad.current.cancelCurve()}>Cancel curve</Button>}
+              </div>
+              {tool === 'curve' && <span className="sr-only" role="status">{curvePending ? 'Endpoints set. Place the bend.' : ''}</span>}
+              {!photo && <div>
+                <ToggleGroup value={[String(layer)]} spacing={0} variant="outline" size="sm" aria-label="Active ink layer" onValueChange={([next]) => next && setLayer(Number(next))}>
+                  <ToggleGroupItem value="0" title="Bottom layer">Layer 1</ToggleGroupItem>
+                  <ToggleGroupItem value="1" title="Top layer">Layer 2</ToggleGroupItem>
+                </ToggleGroup>
+                <p>Draw, erase and fill on the selected layer. Crop, transforms and Clear affect both.</p>
+              </div>}
+            </div>
+          </details>
+        </div>
       </div>
       <div className="ink-row ink-tools">
         <ToggleGroup value={[tool]} spacing={0} variant="outline" aria-label="Drawing tool" onValueChange={([next]) => next && setTool(next)}>
@@ -246,11 +310,12 @@ export function Pad({ name, initial, close, apply, draftKey = name }) {
           <IconAction icon={Trash2} label="Clear" disabled={!paper.mask} onClick={() => pad.current.replace(null)} />
         </div>
       </div>
-      <div className="ink-paper" data-mirror={mirror && ['brush','erase','line'].includes(tool)} onPointerDown={() => setSizing(false)}
+      <div className="ink-paper" data-mirror={mirror && ['brush','erase','line', ...shapeTools].includes(tool)} data-snap={snap} onPointerDown={() => setSizing(false)}
         style={{ '--nib-size': `${diameter * 120 / size}%` }}>
+        {snap && <div className="ink-grid" aria-hidden="true" style={{ '--ink-grid-step': `${gridStep / size * 100}%` }} />}
         <canvas ref={canvas} aria-label={`${name} drawing canvas`} width={size} height={size} data-tool={tool} />
-        {reference && source && <canvas className="ink-original" aria-hidden="true" ref={original} width={size} height={size} />}
-        {sizing && <Tip nib={tool === 'erase' ? 'round' : nib} className="ink-cue" />}
+        {reference && source && <canvas className="ink-original" style={{opacity:opacity/100}} aria-hidden="true" ref={original} width={size} height={size} />}
+        {sizing && <Tip nib={tool === 'erase' || shapeTools.includes(tool) ? 'round' : nib} className="ink-cue" />}
       </div>
       <div className="ink-row ink-settings">
         <Select items={nibs} value={nib} onValueChange={next => { setNib(next); if (tool !== 'line') setTool('brush'); }}>
@@ -272,7 +337,9 @@ export function Pad({ name, initial, close, apply, draftKey = name }) {
         <Proof mask={paper.mask} aspect={paper.aspect} />
         <Button disabled={busy || !paper.mask} onClick={() => {
           if (!photo && !draft) remember(draftKey, null);
-          apply({ kind, image: paper.image, mask: paper.mask, aspect: paper.aspect && Number(paper.aspect.toFixed(6)), source, adjust, edits,
+           apply({ kind, image: paper.image, mask: paper.mask, aspect: paper.aspect && Number(paper.aspect.toFixed(6)), source, adjust, edits,
+             ...(paper.layers && { layers: paper.layers }),
+            originalMask: paper.mask === initial?.mask ? initial?.originalMask : undefined,
             corrected: initial?.corrected && paper.mask === initial.mask });
         }}>Use {name.toLowerCase()}</Button>
       </div>

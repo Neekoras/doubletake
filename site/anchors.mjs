@@ -30,8 +30,9 @@ export function anchors(Manifold, original, settings, art, keep) {
     if (requested.length) return invalid();
     return {solid:original, parts:shells.length, floating:floating.length, islands:[], postLimit:records.length>128};
   }
-  const key = fingerprint([settings.base,settings.spacing, ...art.map((item,i)=>item ?
-    [item.mask,item.aspect] : [settings[`message${i+1}`],settings[`font${i+1}`]])]);
+  const key = fingerprint([settings.product || settings.base,settings.spacing, ...art.map((item,i)=>item ?
+    [item.mask,item.aspect] : [settings[`message${i+1}`],settings[`font${i+1}`],
+      ...[settings[`weight${i+1}`],settings[`offsets${i+1}`]].filter(Boolean)])]);
   for (const p of floating) {
     p.id = 'v1-' + key + '-' + fingerprint([p.min,p.max,p.body.volume(),p.body.numTri()]);
   }
@@ -97,7 +98,7 @@ export function anchors(Manifold, original, settings, art, keep) {
       const nearby = records.filter(p => p!==target && p.min[1] < top+margin &&
         [x,z].every((n,i)=>n+radius+margin>=p.min[i*2] && n-radius-margin<=p.max[i*2]));
       if (!nearby.some(p=>p.min[1]<=.00001)) continue;
-      const start = settings.base ? .2 : 0;
+      const start = settings.base || settings.product ? .2 : 0;
       if (top<=start) continue;
       const post = keep(keep(keep(Manifold.cylinder(top-start,radius,radius,12)).rotate([-90,0,0])).translate([x,start,z]));
       const overlaps = part => keep(part.body.intersect(post)).volume() > .00001;

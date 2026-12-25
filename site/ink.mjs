@@ -1,5 +1,6 @@
 import { maskHeight, maskWidth } from './masks.mjs';
 import { tips, nibSweep } from './nibs.mjs';
+import { shapePath, shapeTools, snapAngle, snapPoint } from './drawing.mjs';
 
 export const size = 768;
 export const pigment = '#3257dc';
@@ -44,10 +45,14 @@ function bucket(ctx, x, y, overlay, remove = false) {
 
 // Opaque white forces ink, opaque black forces paper; transparent pixels
 // follow the photo. Store coverage and intensity only, once per edit.
-function overlayFor(edits) {
+function paperContext() {
   const sheet = document.createElement('canvas');
   sheet.width = sheet.height = size;
-  const layer = sheet.getContext('2d', { willReadFrequently: true });
+  return sheet.getContext('2d', { willReadFrequently: true });
+}
+
+function overlayFor(edits) {
+  const layer = paperContext();
   if (edits) {
     const frame = layer.createImageData(size, size);
     for (let i = 0; i < edits.length; i += 2) {
@@ -67,6 +72,31 @@ function pack(layer) {
     edits[i+1] = pixels[2*i+3];
   }
   return edits;
+}
+
+// Apply one paper-space operation to all photo planes, including the manual
+// override layer. Keep the old planes immutable for Undo and Original.
+function reposition({image, metadata, layers}, {dx=0,dy=0,x=1,y=1,angle=0}) {
+  function move(layer) {
+    const target=paperContext();
+    target.translate(size/2+dx,size/2+dy);
+    target.rotate(angle*Math.PI/180);
+    target.scale(x,y);
+    target.drawImage(layer.canvas,-size/2,-size/2);
+    return target;
+  }
+  function plane(frame) {
+    const layer=paperContext();
+    layer.putImageData(frame,Math.floor((size-frame.width)/2),Math.floor((size-frame.height)/2));
+    return move(layer).getImageData(0,0,size,size);
+  }
+  if (layers) return { layers: layers.map(plane), metadata };
+  if (!metadata.source) return {image:plane(image),metadata};
+  const {source,edits}=metadata;
+  const original=plane(source.original);
+  const matte=source.matte===source.original ? original : source.matte && plane(source.matte);
+  const next={...metadata,source:{...source,original,matte},edits:edits && pack(move(overlayFor(edits)))};
+  return {image:metadata.render(next),metadata:next};
 }
 
 // Keep the original artwork at pen resolution. Fit the ink, not the paper,
@@ -173,8 +203,27 @@ export function mountPad(canvas, options, changed) {
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   const snapshot = () => ctx.getImageData(0, 0, size, size);
   const points = new Map();
-  let history = [{ image: snapshot() }], cursor = 0, stroke, gesture, blocked = false;
+  let history = [{ image: snapshot() }], cursor = 0, stroke, gesture, curve, blocked = false;
+  let planes, blank;
   let view = { x: 0, y: 0, k: 1 };
+  const emptyLayer = () => blank ??= ctx.createImageData(size, size);
+
+  function loadLayers(layers) {
+    planes ??= [paperContext(), paperContext()];
+    planes.forEach((plane, index) => plane.putImageData(layers[index], 0, 0));
+  }
+  function composite() {
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.clearRect(0, 0, size, size);
+    for (const plane of planes) ctx.drawImage(plane.canvas, 0, 0);
+    ctx.restore();
+  }
+  function sameAlpha(a, b) {
+    if (a === b) return true;
+    for (let i = 3; i < a.data.length; i += 4) if (a.data[i] !== b.data[i]) return false;
+    return true;
+  }
   function transform(k, x, y) {
     const limit = value => Math.max(size * (1 - k), Math.min(0, value));
     view = { k, x: limit(x), y: limit(y) };
@@ -188,31 +237,38 @@ export function mountPad(canvas, options, changed) {
     // including empty sheets and fitted-only corrections supplied on open.
     const entry = history[cursor];
     entry.fitted ??= sampleInk(entry.image, entry.metadata?.kind === 'draw') ?? {};
-    changed({ image: entry.image, metadata: entry.metadata, ...entry.fitted, atOpening: !!entry.opening,
+    changed({ image: entry.image, layers: entry.layers, metadata: entry.metadata, ...entry.fitted, atOpening: !!entry.opening,
       undo: cursor > 0, redo: cursor + 1 < history.length }, initial);
   }
-  function commit(metadata = history[cursor].metadata, group) {
-    const image = snapshot(), previous = history[cursor];
+  function commit(metadata = history[cursor].metadata, group, layers) {
+    const previous = history[cursor];
+    let image = snapshot();
     // A shared proof may have intentionally empty columns and a finer
     // physical aspect than its editable raster. Never refit unchanged ink.
-    let unchanged = true;
-    for (let i = 3; i < image.data.length; i += 4) {
-      if (image.data[i] !== previous.image.data[i]) { unchanged = false; break; }
-    }
+    const unchanged = sameAlpha(image, previous.image);
+    const beforeLayers = previous.layers ?? (layers && [previous.image, emptyLayer()]);
+    const sameLayers = !beforeLayers || (layers && layers.every((layer, index) => sameAlpha(layer, beforeLayers[index])));
     const sameKind = metadata?.kind === previous.metadata?.kind;
-    if (unchanged && sameKind && metadata?.source === previous.metadata?.source && metadata?.adjust === previous.metadata?.adjust) {
+    if (unchanged && sameLayers && sameKind && metadata?.source === previous.metadata?.source && metadata?.adjust === previous.metadata?.adjust) {
       const before = previous.metadata?.edits, after = metadata?.edits;
       if (before === after || (after && !after.some((v, i) => v !== (before?.[i] ?? 0)))) return;
     }
     history.splice(cursor + 1);
     if (group && group === history[cursor].group) history.pop();
-    history.push({ image, metadata, group, fitted: unchanged && sameKind ? previous.fitted : undefined });
+    if (unchanged && layers) image = previous.image;
+    history.push({ image, layers, metadata, group, fitted: unchanged && sameKind ? previous.fitted : undefined });
     if (history.length > (metadata?.source ? 12 : 20)) history.splice(0, history.length - (metadata?.source ? 12 : 20));
     cursor = history.length - 1;
     notify();
   }
+  function setCurve(next) {
+    if (curve === next) return;
+    curve = next;
+    options.current.onCurvePending?.(Boolean(curve));
+  }
   function cancel() {
-    if (stroke) ctx.putImageData(history[cursor].image, 0, 0);
+    if (stroke || curve) ctx.putImageData(history[cursor].image, 0, 0);
+    setCurve(null);
     stroke = null;
     gesture = null;
     blocked = points.size > 0;
@@ -231,9 +287,40 @@ export function mountPad(canvas, options, changed) {
     const [a, b = a] = points.values();
     return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) };
   }
-  function mark(e, end = false) {
+  function mirrored(context, paint) {
+    paint(context);
+    if (stroke.mirror) {
+      context.save(); context.translate(size, 0); context.scale(-1, 1);
+      paint(context); context.restore();
+    }
+  }
+  function crop(context, left, top, width, height, color, operation = 'source-over') {
+    context.save();
+    context.globalCompositeOperation = operation;
+    context.fillStyle = color;
+    context.beginPath(); context.rect(0, 0, size, size); context.rect(left, top, width, height); context.fill('evenodd');
+    context.restore();
+  }
+  function paintEvent(e, end = false) {
+    mark(e, end);
+    if (stroke.surface || (end && stroke.layers && stroke.tool === 'crop' && !stroke.noChange)) composite();
+  }
+  function mark(e, end) {
     const p = local(e), { tool, diameter, smoothing, pressure } = stroke;
     let x = (p.x - view.x) / view.k, y = (p.y - view.y) / view.k;
+    const isShape = shapeTools.includes(tool);
+    if (stroke.snap && (isShape || tool === 'line' || tool === 'crop')) ({ x, y } = snapPoint({ x, y }));
+    const surface = stroke.surface ?? ctx;
+    const frame = stroke.layers?.[stroke.layer] ?? history[cursor].image;
+    if (tool==='move') {
+      stroke.origin ??= {x,y};
+      const dx=Math.round(x-stroke.origin.x),dy=Math.round(y-stroke.origin.y);
+      const entry=history[cursor];
+      ctx.clearRect(0,0,size,size);
+      ctx.putImageData(entry.image,dx,dy);
+      stroke.delta={dx,dy};
+      return;
+    }
     if (tool === 'fill') {
       if (stroke.remove) {
         // Latch the original target; sliding onto another island must not
@@ -241,8 +328,8 @@ export function mountPad(canvas, options, changed) {
         stroke.anchor ??= { x, y, clientX: e.clientX, clientY: e.clientY };
         const a = stroke.anchor;
         if (Math.hypot(e.clientX - a.clientX, e.clientY - a.clientY) > 8) stroke.noChange = true;
-        if (end && !stroke.noChange) stroke.noChange = !bucket(ctx, a.x, a.y, stroke.overlay, true);
-      } else if (end) stroke.noChange = !bucket(ctx, x, y, stroke.overlay);
+        if (end && !stroke.noChange) stroke.noChange = !bucket(surface, a.x, a.y, stroke.overlay, true);
+      } else if (end) stroke.noChange = !bucket(surface, x, y, stroke.overlay);
       return;
     }
     if (tool === 'crop') {
@@ -254,28 +341,38 @@ export function mountPad(canvas, options, changed) {
         if (end) stroke.noChange = true;
         return;
       }
-      ctx.save();
-      ctx.globalCompositeOperation = end ? 'destination-out' : 'source-over';
-      ctx.fillStyle = end ? 'black' : '#191b2170';
-      ctx.beginPath(); ctx.rect(0, 0, size, size); ctx.rect(left, top, width, height); ctx.fill('evenodd');
-      ctx.restore();
-      if (end && stroke.overlay) {
-        const layer = stroke.overlay;
-        layer.fillStyle = 'black';
-        layer.beginPath(); layer.rect(0, 0, size, size); layer.rect(left, top, width, height); layer.fill('evenodd');
+      if (end && stroke.layers) {
+        for (const plane of planes) crop(plane, left, top, width, height, 'black', 'destination-out');
+      } else crop(ctx, left, top, width, height, end ? 'black' : '#191b2170', end ? 'destination-out' : 'source-over');
+      if (end && stroke.overlay) crop(stroke.overlay, left, top, width, height, 'black');
+      return;
+    }
+    if (isShape) {
+      const point = { x, y };
+      stroke.anchor ??= point;
+      const start = curve?.start ?? stroke.anchor, stop = curve?.end ?? point;
+      const control = curve ? point : { x: (start.x + stop.x) / 2, y: (start.y + stop.y) / 2 };
+      stroke.end = stop;
+      surface.putImageData(frame, 0, 0);
+      const dx = Math.abs(start.x - stop.x), dy = Math.abs(start.y - stop.y);
+      stroke.noChange = tool === 'curve' ? Math.hypot(dx, dy) < 2 : dx < 2 || dy < 2;
+      if (!stroke.noChange) {
+        function outline(context, color) {
+          context.globalCompositeOperation = 'source-over';
+          context.strokeStyle = color;
+          context.lineWidth = diameter;
+          context.lineCap = context.lineJoin = 'round';
+          mirrored(context, target => shapePath(target, tool, start, stop, control));
+        }
+        outline(surface, pigment);
+        if (end && stroke.overlay && (tool !== 'curve' || curve)) outline(stroke.overlay, 'white');
       }
       return;
     }
     if (tool === 'line') {
       stroke.anchor ??= { x, y, width: diameter };
-      if (stroke.canSnap && e.shiftKey) {
-        const dx = x - stroke.anchor.x, dy = y - stroke.anchor.y;
-        const length = Math.hypot(dx, dy), step = Math.PI / 4;
-        const angle = Math.round(Math.atan2(dy, dx) / step) * step;
-        x = stroke.anchor.x + length * Math.cos(angle);
-        y = stroke.anchor.y + length * Math.sin(angle);
-      }
-      ctx.putImageData(history[cursor].image, 0, 0);
+      if (stroke.canSnap && e.shiftKey) ({ x, y } = snapAngle(stroke.anchor, x, y, stroke.snap));
+      surface.putImageData(frame, 0, 0);
     }
     const last = tool === 'line' ? stroke.anchor : stroke.last;
     let width = diameter;
@@ -285,9 +382,9 @@ export function mountPad(canvas, options, changed) {
       const weight = end ? 1 : 1 - smoothing / 100 * Math.exp(-d / 28);
       x = last.x + weight * (x - last.x); y = last.y + weight * (y - last.y);
     }
-    ctx.globalCompositeOperation = tool === 'erase' ? 'destination-out' : 'source-over';
-    ctx.fillStyle = ctx.strokeStyle = pigment;
-    ctx.lineCap = 'round';
+    surface.globalCompositeOperation = tool === 'erase' ? 'destination-out' : 'source-over';
+    surface.fillStyle = surface.strokeStyle = pigment;
+    surface.lineCap = 'round';
     const tip = tool !== 'erase' && tips[stroke.nib];
     const polygon = tip && nibSweep(tip, last, {x,y,width});
     function sweep(context) {
@@ -305,19 +402,12 @@ export function mountPad(canvas, options, changed) {
       }
       context.beginPath(); context.arc(x, y, width / 2, 0, Math.PI * 2); context.fill();
     }
-    function paint(context) {
-      sweep(context);
-      if (stroke.mirror) {
-        context.save(); context.translate(size, 0); context.scale(-1, 1);
-        sweep(context); context.restore();
-      }
-    }
-    paint(ctx);
+    mirrored(surface, sweep);
     if (stroke.overlay && (tool !== 'line' || end)) {
       const layer = stroke.overlay;
       layer.lineCap = 'round';
       layer.fillStyle = layer.strokeStyle = tool === 'erase' ? 'black' : 'white';
-      paint(layer);
+      mirrored(layer, sweep);
     }
     stroke.last = { x, y, width };
   }
@@ -349,12 +439,24 @@ export function mountPad(canvas, options, changed) {
       // Shift with Brush already means a straight line at any angle.
       stroke.canSnap = stroke.tool === 'line';
       stroke.remove = stroke.tool === 'fill' && (stroke.remove || e.shiftKey);
-      const metadata = history[cursor].metadata;
+      const { image, metadata, layers } = history[cursor];
       if (metadata?.source) stroke.overlay = overlayFor(metadata.edits);
       // The eraser end may stop reporting its button during motion or lift.
       if (eraser) stroke.tool = 'erase';
       else if (e.shiftKey && stroke.tool === 'brush') stroke.tool = 'line';
-      mark(e);
+      if (curve && stroke.tool !== 'curve') {
+        ctx.putImageData(image, 0, 0);
+        setCurve(null);
+      }
+      stroke.layer = stroke.layer === 1 ? 1 : 0;
+      if (metadata?.kind === 'draw' && stroke.tool !== 'move') {
+        stroke.layers = layers ?? (stroke.layer && stroke.tool !== 'crop' ? [image, emptyLayer()] : undefined);
+        if (stroke.layers) {
+          loadLayers(stroke.layers);
+          if (stroke.tool !== 'crop') stroke.surface = planes[stroke.layer];
+        }
+      }
+      paintEvent(e);
     }
   }
   function move(e) {
@@ -375,20 +477,43 @@ export function mountPad(canvas, options, changed) {
       transform(k, c.x - (gesture.x - old.x) * k / old.k, c.y - (gesture.y - old.y) * k / old.k);
     } else if (stroke) {
       const events = e.getCoalescedEvents?.();
-      for (const sample of events?.length ? events : [e]) mark(sample);
+      for (const sample of events?.length ? events : [e]) paintEvent(sample);
     }
   }
   function up(e, finish = e.type === 'pointerup') {
     if (!points.delete(e.pointerId)) return;
     if (stroke && finish) {
-      mark(e, true);
+      paintEvent(e, true);
       if (stroke.noChange) return cancel();
+      if (stroke.tool === 'curve' && !curve) {
+        setCurve({ start: stroke.anchor, end: stroke.end });
+        stroke = null;
+        return;
+      }
+      if (stroke.delta) {
+        const delta=stroke.delta;
+        cancel();
+        if (delta.dx || delta.dy) arrange(delta);
+        return;
+      }
       const metadata = history[cursor].metadata;
       const next = stroke.overlay ? { ...metadata, edits: pack(stroke.overlay) } : metadata;
+      const layers = stroke.layers?.map((layer, index) => stroke.tool === 'crop' || index === stroke.layer
+        ? planes[index].getImageData(0, 0, size, size) : layer);
       stroke = null;
-      commit(next);
+      setCurve(null);
+      commit(next, null, layers);
     }
     cancel();
+  }
+  function arrange(operation) {
+    cancel();
+    const next = reposition(history[cursor], operation);
+    if (next.layers) {
+      loadLayers(next.layers);
+      composite();
+    } else ctx.putImageData(next.image, 0, 0);
+    commit(next.metadata, null, next.layers);
   }
   function zoom(factor, x = size / 2, y = size / 2) {
     const k = Math.max(1, Math.min(8, view.k * factor));
@@ -410,21 +535,36 @@ export function mountPad(canvas, options, changed) {
   const events = { pointerdown: down, pointermove: move, pointerup: up, pointercancel: up, lostpointercapture: up };
   for (const [name, handler] of Object.entries(events)) canvas.addEventListener(name, handler);
   return {
-    replace(image, initial = false, metadata, group, fitted) {
+    arrange,
+    cancelCurve() {
+      if (!curve && stroke?.tool !== 'curve') return false;
+      cancel();
+      return true;
+    },
+    replace(image, initial = false, metadata, group, fitted, layers) {
       cancel();
       ctx.clearRect(0, 0, size, size);
-      if (image) ctx.putImageData(image, 0, 0);
+      if (metadata?.kind === 'draw' && Array.isArray(layers) && layers.length === 2 &&
+          layers.every(layer => layer instanceof ImageData && layer.width === size && layer.height === size)) {
+        loadLayers(layers);
+        composite();
+      } else {
+        layers = undefined;
+        if (image) ctx.putImageData(image, 0, 0);
+      }
+      if (!initial && !image && !metadata && history[cursor].layers) layers = [emptyLayer(), emptyLayer()];
       if (!initial && !image && !metadata && history[cursor].metadata?.source) {
         const layer = overlayFor();
         layer.fillRect(0, 0, size, size);
         metadata = { ...history[cursor].metadata, edits: pack(layer) };
       }
-      if (initial) { history = [{ image: snapshot(), metadata, fitted, opening: true }]; cursor = 0; notify(true); }
-      else commit(metadata, group);
+      if (initial) { history = [{ image: snapshot(), layers, metadata, fitted, opening: true }]; cursor = 0; notify(true); }
+      else commit(metadata, group, layers);
     },
     step(delta) {
+      const pending = Boolean(curve);
       cancel();
-      if (!history[cursor + delta]) return;
+      if (pending || !history[cursor + delta]) return;
       cursor += delta;
       ctx.putImageData(history[cursor].image, 0, 0);
       notify();

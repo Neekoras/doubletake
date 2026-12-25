@@ -3,6 +3,7 @@ import { glyphs } from './alphabet.mjs';
 import { anchors } from './anchors.mjs';
 import { closedForPrint } from './closure.mjs';
 import { printScales } from './settings.mjs';
+import { face, gap } from './alphabet.mjs';
 
 // Union horizontal spans before filtering, so counters remain independent loops.
 function trace(mask, width, section, passes) {
@@ -42,22 +43,24 @@ export function smoothSolid({ CrossSection, Manifold }, settings, art) {
       const paths = trace(item.mask,width,section,6);
       return [{shape:keep(section(paths).simplify(.006)), left:0,width}];
     }
-    const font = settings[`font${side}`];
+    const {family:font,stretch}=face(settings[`font${side}`]);
     let cursor = 0;
     const letters = [];
-    for (const letter of settings[`message${side}`]) {
-      if (cursor) cursor += 1+settings.spacing/2;
+    for (const [index,letter] of [...settings[`message${side}`]].entries()) {
+      if (index) cursor += gap(settings.spacing,settings[`offsets${side}`],index);
       if (letter===' ') { cursor+=3; continue; }
       const paths = font==='classic' ? trace(glyphs[letter],glyphs[letter][0].length,section,2) :
-        outlines[font][letter].map(loop => loop.map(([x,y]) => [x*.0007,y*.0007]));
-      const width = Math.max(...paths.flat().map(p=>p[0]));
+        outlines[font][letter].map(loop => loop.map(([x,y]) => [x*.0007*stretch,y*.0007]));
+      const grow=settings[`weight${side}`] ? .13 : 0;
+      const width = Math.max(...paths.flat().map(p=>p[0])) + 2*grow;
       // A tiny round-over softens sharp outer corners without blurring stems.
       const inset = keep(section(paths).offset(-.018));
-      const rounded = keep(keep(inset.offset(.018,'Round',2,12)).simplify(.001));
+      const rounded = keep(keep(inset.offset(.018+grow,'Round',2,12)).simplify(.001));
       // Give curved letters a short, coplanar foot instead of resting on a
       // single point a few microns above their neighbours.
       const {min,max} = rounded.bounds();
       const shape = keep(rounded.warp(p=>{
+        p[0]+=grow;
         p[1]=Math.max(0,Math.min(7,7*(p[1]-min[1]-.005)/(max[1]-min[1]-.01)));
       }));
       letters.push({shape,left:cursor,width});
@@ -84,10 +87,21 @@ export function smoothSolid({ CrossSection, Manifold }, settings, art) {
     // Each pair is separated from the next along at least one axis.
     let solid=keep(Manifold.compose(pieces));
     if (solid.isEmpty() || solid.status()!=='NoError') throw Error('Empty intersection');
-    if (settings.base) {
+    if (settings.product || settings.base) {
       const {min,max}=solid.boundingBox();
-      const plate=keep(keep(Manifold.cube([max[0]-min[0]+.4,.44,max[2]-min[2]+.4])).translate([min[0]-.2,min[1]-.4,min[2]-.2]));
+      const desk=settings.product==='Desk sign', hanging=settings.product && !desk;
+      const pad=desk?1.5:hanging?1:.2, rise=settings.product?1.2:.4;
+      const width=max[0]-min[0]+2*pad, depth=max[2]-min[2]+2*pad;
+      const plate=keep(keep(Manifold.cube([width,rise+.04,depth])).translate([min[0]-pad,min[1]-rise,min[2]-pad]));
       solid=keep(solid.add(plate));
+      if (hanging) {
+        // Through-eye normal to the bed, overlapping the plinth outside the lettering.
+        const side=settings.product==='Keychain';
+        const x=side?min[0]-pad-1.9:(min[0]+max[0])/2;
+        const z=side?(min[2]+max[2])/2:min[2]-pad-1.9;
+        const disc=(r,h,y)=>keep(keep(keep(Manifold.cylinder(h,r,r,48)).rotate([-90,0,0])).translate([x,y,z]));
+        solid=keep(keep(solid.add(disc(3,rise,min[1]-rise))).subtract(disc(1.25,rise+2,min[1]-rise-1)));
+      }
     }
     const {min,max}=solid.boundingBox();
     solid=keep(solid.translate(min.map(n=>-n)));
@@ -103,8 +117,19 @@ export function smoothSolid({ CrossSection, Manifold }, settings, art) {
       // solid is valid. Only simplify affected meshes, never a pinned post.
       const reset=keep(solid.asOriginal());
       let fixed=false;
-      for (const tolerance of [1e-7,1e-6,1e-5]) {
-        const next=keep(reset.setTolerance(tolerance));
+      // A larger template shifts the Float32 origin. Nearly coincident
+      // ridges can then become three distinct collinear vertices. If ordinary
+      // simplification fails, align the native solid before converting it.
+      const attempts=[1e-7,1e-6,1e-5].map(tolerance=>({tolerance}));
+      if (settings.product) for (const tolerance of [1e-6,1e-5,2e-5,5e-5]) attempts.push({tolerance,align:true});
+      for (const {tolerance,align} of attempts) {
+        const source=align ? keep(reset.warp(p=>{
+          for(let i=0;i<3;i++) {
+            const limit=edges[i][1];
+            p[i]=limit-p[i]<tolerance ? limit : Math.round(p[i]/tolerance)*tolerance;
+          }
+        })) : reset;
+        const next=keep(source.setTolerance(tolerance));
         if (next.status()!=='NoError' || Math.abs(next.volume()-solid.volume())>solid.volume()*1e-5) continue;
         const shells=next.decompose().map(keep);
         if (shells.length!==inspection.parts || shells.filter(p=>p.boundingBox().min[1]>.00001).length!==inspection.floating) continue;
