@@ -30,6 +30,26 @@ for (const story of ['Winter Square','High Tide']) test(`${story}: attach both d
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
 });
 
+test('customized example guidance saves support edits in My projects',async({page})=>{
+  await page.goto('/?message1=YES&message2=NO&smooth=false&target=0:198');await page.click('#edit');
+  const button=name=>page.getByRole('button',{name,exact:true});
+  await button('Echo / Quiet').click();
+  const study=page.locator('#layer-study');
+  await study.locator('> summary').click();await study.getByRole('combobox').click();
+  await page.getByRole('option',{name:/Right down/}).click();await study.getByRole('checkbox').check();
+  await button('Clear').click();await expect(study).toContainText('0 of 0 ribs');
+  const guidance=page.getByText(/Customized example/);
+  await expect(guidance).toContainText('Save as new project');await expect(guidance).toContainText('Shared links omit support layouts');
+  await page.getByText('My projects',{exact:true}).click();await button('Save as new project').click();
+  await expect(page.locator('.editor small')).toHaveText('Saved on this device');
+  await page.goto('/');await page.click('#edit');await page.getByText('My projects',{exact:true}).click();
+  await page.locator('.project-row').first().click();await expect(page.locator('#message1')).toHaveValue('ECHO');
+  for (const id of ['#print-check','#layer-study']) {
+    if (!await page.locator(id).evaluate(el=>el.open)) await page.locator(id+' > summary').click();
+  }
+  await expect(study.getByRole('combobox')).toContainText('Right down');await expect(study).toContainText('0 of 0 ribs');
+});
+
 test('a blocked editor return shows one warning beside the focused button',async({page})=>{
   await page.setViewportSize({width:320,height:640});
   await page.goto('/?message1=WANDER&message2=HOME');

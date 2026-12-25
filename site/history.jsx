@@ -13,9 +13,9 @@ const labels = {
   smooth: 'Smooth shaping', repair: 'Remove floating parts', base: 'Flat base', bridge: 'Connect parts',
   isCycling: 'Auto-turn', printScale: 'Print scale', target: 'Target size',
   color: 'Color', product: 'Print template', material: 'Material', lighting: 'Lighting', environment: 'Background',
-  linked: 'Same font both views', posts: 'Permanent posts',
+  linked: 'Same font both views', posts: 'Permanent posts', supports: 'Support setup',
 };
-const shown = value => typeof value === 'boolean' ? (value ? 'On' : 'Off') : (value ?? 'Default') || 'Blank';
+const shown = (value,key) => typeof value === 'boolean' ? (value ? 'On' : 'Off') : (value ?? (key==='supports'?'Not recorded':'Default')) || 'Blank';
 
 function VersionProof({ snapshot }) {
   return <div className="min-w-0 rounded-md border bg-background p-2">
@@ -43,6 +43,7 @@ export function History({ card, onRestore, disabled }) {
   const right = (second === 'latest' ? card : versions.find(item => item.version === second)) ?? versions[1] ?? card;
   const choices = versions.map((item, index) => ({value: item.version, label: index === 0 ? 'Latest' : `Previous ${index}`}));
   const changes = Object.entries(labels).filter(([key]) => left.summary?.[key] !== right.summary?.[key]);
+  const placementChanged=left.summary?.ribPlacement!==right.summary?.ribPlacement;
   if (versions.length < 2) {
     return <p className="mt-2 text-sm text-muted-foreground">New autosaves will add checkpoints here.</p>;
   }
@@ -66,8 +67,9 @@ export function History({ card, onRestore, disabled }) {
             onClick={() => onRestore(item.version)} aria-label={index ? 'Restore comparison version' : 'Restore first version'}>Restore version</Button>}
         </div>)}
     </div>
-    {left.summary && right.summary && (changes.length ? <ul className="grid gap-1 text-xs text-muted-foreground">
-      {changes.map(([key, label]) => <li key={key} className="break-words">{label}: {shown(left.summary[key])} → {shown(right.summary[key])}</li>)}
+    {left.summary && right.summary && (changes.length || placementChanged ? <ul className="grid gap-1 text-xs text-muted-foreground">
+      {placementChanged && <li>Support layout changed</li>}
+      {changes.map(([key, label]) => <li key={key} className="break-words">{label}: {shown(left.summary[key],key)} → {shown(right.summary[key],key)}</li>)}
     </ul> : <p className="text-xs text-muted-foreground">No changes in the listed settings.</p>)}
     <p className="text-xs text-muted-foreground">Restoring creates a new latest checkpoint and keeps the current one in history.</p>
   </section>;

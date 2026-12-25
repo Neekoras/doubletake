@@ -2,6 +2,49 @@ import {test,expect} from '@playwright/test';
 import {unzipSync,strFromU8} from 'fflate';
 import {readFile} from 'node:fs/promises';
 
+test('new Smooth project restores its exact layout in a fresh tab but standard export stays upright',async({page},info)=>{
+  if (info.project.name==='mobile') await page.setViewportSize({width:320,height:620});
+  await page.goto('/');await page.click('#edit');
+  await page.fill('#message1','YES');await page.fill('#message2','NO');
+  await page.click('#print-check > summary');
+  await page.fill('#millimeters','140');await page.press('#millimeters','Enter');
+  await expect(page.locator('.editor small')).toHaveText('Saved on this device');
+  const study=page.locator('#layer-study');await study.locator('summary').click();
+  await study.getByRole('checkbox').click();
+  await study.getByText('Remove',{exact:true}).click();
+  await study.getByRole('button',{name:/Remove rib 1 of/}).press('Enter');
+  await expect(study).toContainText('Support edits are part of this project');
+  await expect(page.locator('.editor small')).toHaveText('Saved on this device');
+  const overlay=study.locator('[data-supports]');
+  const edited=await overlay.getAttribute('d');
+  await page.click('#printer summary');await page.fill('#printer-price','30');await page.press('#printer-price','Enter');
+  await expect(overlay).toHaveAttribute('d',edited);
+  await expect(page.locator('#three-mf')).toHaveAccessibleDescription(/omit supports/);
+  await page.locator('#three-mf').scrollIntoViewIfNeeded();
+  await page.locator('#standard-print-files').scrollIntoViewIfNeeded();
+  await page.screenshot({path:info.outputPath('standard.png'),scale:'css'});
+  async function facets(button,name) {
+    const [file]=await Promise.all([page.waitForEvent('download'),button.click()]);
+    await file.saveAs(info.outputPath(name+'.3mf'));
+    return strFromU8(unzipSync(await readFile(await file.path()))['3D/3dmodel.model']).match(/<triangle /g).length;
+  }
+  const supported=await facets(study.getByText('Download supported 3MF'),'smooth');
+  const plain=await facets(page.locator('#three-mf'),'upright');
+  expect(supported-plain).toBe((edited.split('M').length-1)*12);
+  const fresh=await page.context().newPage();
+  await fresh.goto('/?message1=OTHER');await fresh.click('#edit');
+  await fresh.getByText('My projects',{exact:true}).click();
+  await fresh.locator('.project-row').filter({hasText:'YES'}).first().click();
+  await expect(fresh.locator('#message2')).toHaveValue('NO');
+  if (!await fresh.locator('#print-check').evaluate(el=>el.open)) await fresh.click('#print-check > summary');
+  await expect(fresh.getByText(/Width locked at 140 mm/)).toBeVisible();
+  await fresh.click('#layer-study > summary');
+  await expect(fresh.locator('#layer-study').getByRole('checkbox')).toBeChecked();
+  await expect(fresh.locator('#layer-study [data-supports]')).toHaveAttribute('d',edited);
+  await expect(fresh.locator('#three-mf')).toContainText('upright only');
+  await fresh.close();
+});
+
 test('edit individual ribs in both preview sizes and export just the selection',async({page},info)=>{
   const mobile=info.project.name==='mobile';
   if (mobile) await page.setViewportSize({width:320,height:620});
@@ -42,6 +85,16 @@ test('edit individual ribs in both preview sizes and export just the selection',
   await study.getByRole('button',{name:'Remove',exact:true}).click();await pick(active);
   await expect(study).toContainText(`${count} of ${count} ribs`);
   const edited=await active.getAttribute('d');expect(edited).not.toBe(auto);
+  const [before]=await Promise.all([page.waitForEvent('download'),study.getByText('Download supported 3MF').click()]);
+  const originalMesh=unzipSync(await readFile(await before.path()))['3D/3dmodel.model'];
+  const originalEstimate=await study.getByText(/Solid ribs/).innerText();
+  await page.click('#printer summary');
+  await page.fill('#printer-price','28');await page.press('#printer-price','Enter');
+  await expect(study.getByRole('combobox')).toContainText('Top down');
+  await expect(active).toHaveAttribute('d',edited);
+  await expect(study.getByRole('button',{name:'Undo support edit'})).toBeEnabled();
+  await page.fill('#printer-infill','30');await page.press('#printer-infill','Enter');
+  await page.fill('#printer-density','1.3');await page.press('#printer-density','Enter');
   await study.getByText('Orientation & layer preview').click();
   await expect(study.getByRole('checkbox')).toHaveCount(0);
   await study.getByText('Orientation & layer preview').click();
@@ -54,6 +107,7 @@ test('edit individual ribs in both preview sizes and export just the selection',
   const [file]=await Promise.all([page.waitForEvent('download'),study.getByText('Download supported 3MF').click()]);
   await file.saveAs(info.outputPath('manual.3mf'));
   const xml=strFromU8(unzipSync(await readFile(await file.path()))['3D/3dmodel.model']);
+  expect(xml===strFromU8(originalMesh)).toBe(true);
   const points=[...xml.matchAll(/<vertex x="([^"]+)" y="([^"]+)" z="([^"]+)"/g)].map(m=>m.slice(1).map(Number));
   const depth=Math.max(...points.map(p=>p[1]));
   let volume=0;
@@ -61,8 +115,9 @@ test('edit individual ribs in both preview sizes and export just the selection',
     const block=points.slice(i,i+8);
     volume+=[0,1,2].reduce((v,k)=>v*(Math.max(...block.map(p=>p[k]))-Math.min(...block.map(p=>p[k]))),1);
   }
-  const grams=volume*1.24/1000;
-  await expect(study).toContainText(`Solid ribs · ${grams.toFixed(2)} g · $${(grams*.025).toFixed(2)}`);
+  const grams=volume*1.3/1000;
+  expect(originalEstimate).toBe(`Solid ribs · ${(volume*.00124).toFixed(2)} g · $${(volume*.00124*.025).toFixed(2)}`);
+  await expect(study).toContainText(`Solid ribs · ${grams.toFixed(2)} g · $${(grams*.028).toFixed(2)}`);
   expect(points.slice(-count*8).filter((_,i)=>i%8===0).map(([x,y])=>[x,depth-y])).toEqual([...edited.matchAll(/M([^,]+),([^h]+)h/g)].map(m=>m.slice(1).map(Number)));
   await study.getByRole('combobox').click();await page.getByRole('option',{name:/Upright/}).click();
   await expect(active).not.toHaveAttribute('d',edited);
@@ -79,11 +134,36 @@ test('empty layouts survive reopening but stay isolated from other sizes',async(
   await study.getByText('Orientation & layer preview').click();await expect(study.getByRole('checkbox')).toHaveCount(0);
   await study.getByText('Orientation & layer preview').click();await expect(study).toContainText('0 of 0 ribs');
   await expect(study.getByText(/Solid ribs/)).toHaveCount(0);
-  await page.fill('#millimeters','120');await page.press('#millimeters','Enter');
-  await expect(study.locator('[data-supports]')).toBeVisible();
+  for (const size of [120,130,140,150,160,170]) {
+    await page.fill('#millimeters',String(size));await page.press('#millimeters','Enter');
+    await expect(study).toContainText(`${size}.00 ×`);
+    await expect(study.locator('[data-supports]')).toBeVisible();
+    await study.getByRole('checkbox').click();await study.getByRole('checkbox').click();
+  }
   await page.fill('#millimeters','198');await page.press('#millimeters','Enter');
   await expect(study).toContainText('0 of 0 ribs');
   await study.getByText('Restore automatic supports').click();await expect(study.locator('[data-supports]')).toBeVisible();
+});
+
+test('warn before replacing a seventh setup and keep the project notice with supports off',async({page})=>{
+  await page.goto('/?message1=YES&message2=NO&smooth=false&target=0:198');await page.click('#edit');
+  const study=page.locator('#layer-study');await study.locator('summary').click();
+  const toggle=study.getByRole('checkbox');await toggle.click();
+  const clear=study.getByText('Clear',{exact:true});await clear.click();
+  await toggle.click();await expect(study).toContainText('Turn supports on to review your edits');
+  await toggle.click();await expect(study).toContainText('0 of 0 ribs');
+  for (const size of [120,130,140,150,160,170]) {
+    await page.fill('#millimeters',String(size));await page.press('#millimeters','Enter');
+    await expect(study).toContainText(`${size}.00 ×`);
+    await expect(clear).toBeEnabled();
+    if (size===170) await expect(study).toContainText('Editing here will replace the oldest one');
+    else await expect(study).not.toContainText('Editing here will replace');
+    await clear.click();
+  }
+  await expect(study).toContainText('oldest of 6 edited setups was replaced');
+  await page.fill('#millimeters','198');await page.press('#millimeters','Enter');
+  await expect(study.locator('[data-supports]')).toBeVisible();
+  await expect(study).toContainText('Editing here will replace the oldest one');
 });
 
 test('tab storage failure is visible and does not block export',async({page})=>{
@@ -91,7 +171,8 @@ test('tab storage failure is visible and does not block export',async({page})=>{
   await page.goto('/?message1=YES&message2=NO&smooth=false&target=0:198');await page.click('#edit');
   const study=page.locator('#layer-study');await study.locator('summary').click();
   await study.getByRole('checkbox').click();await study.getByText('Clear',{exact:true}).click();
-  await expect(study.getByRole('alert')).toContainText('Export before closing');
+  await expect(study.getByRole('alert')).toContainText('Tab recovery unavailable');
+  await expect(page.locator('.editor small')).toHaveText('Saved on this device');
   await Promise.all([page.waitForEvent('download'),study.getByText('Download oriented 3MF').click()]);
 });
 

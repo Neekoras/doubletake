@@ -14,11 +14,25 @@ function clip(poly,axis,edge,sign) {
   return out;
 }
 
-function lowest(face,x,y,w,d,pad) {
+function footprint(face,x,y,w,d,pad) {
   let poly=clip(face,0,x-pad,1);
   poly=clip(poly,0,x+w+pad,-1);
   poly=clip(poly,1,y-pad,1);
-  poly=clip(poly,1,y+d+pad,-1);
+  return clip(poly,1,y+d+pad,-1);
+}
+
+export function projectedArea(face,{x,y,w,d}) {
+  const poly=footprint(face,x,y,w,d,0);
+  let area=0;
+  for (let i=2;i<poly.length;i++) {
+    const [a,b]=poly[0],[c,e]=poly[i-1],[f,g]=poly[i];
+    area+=Math.abs((c-a)*(g-b)-(e-b)*(f-a))/2;
+  }
+  return area;
+}
+
+function lowest(face,x,y,w,d,pad) {
+  const poly=footprint(face,x,y,w,d,pad);
   let z=Infinity;
   for (const p of poly) z=Math.min(z,p[2]);
   return z;

@@ -1,0 +1,53 @@
+import {test,expect} from '@playwright/test';
+import {readFile} from 'node:fs/promises';
+import {unzipSync} from 'fflate';
+import {createHash} from 'node:crypto';
+
+test('different shelves at one height, whole-rib Undo, and exact project reopening',async({page},info)=>{
+  test.setTimeout(90000);
+  const study=page.locator('#layer-study');
+  const shelf=study.getByRole('group',{name:'Shelf inspection'});
+  const button=name=>study.getByRole('button',{name,exact:true});
+  const saved=()=>expect(page.locator('.editor small')).toHaveText('Saved on this device');
+  async function download(file,plain=false) {
+    const [out]=await Promise.all([page.waitForEvent('download'),button(plain?'Download oriented 3MF':'Download supported 3MF').click()]);
+    await out.saveAs(info.outputPath(file+'.3mf'));
+    return createHash('sha256').update(unzipSync(await readFile(await out.path()))['3D/3dmodel.model']).digest('hex');
+  }
+  await page.goto('/?message1=YES&message2=NO&smooth=false&target=0:198');await page.click('#edit');
+  await study.locator('> summary').click();
+  await study.getByRole('button',{name:/Preview top down/}).click();
+  await study.getByRole('checkbox').check();await button('Remove').click();
+  await study.getByRole('button',{name:/Remove rib 1 of 60/}).press('Enter');await saved();
+  await button('332').click();await expect(shelf).toContainText('No bed rib reaches');
+  const swatches=await study.locator('.layer-key > span').evaluateAll(nodes=>nodes.map(n=>getComputedStyle(n,'::before').backgroundImage));
+  expect(swatches).toEqual(['none',expect.stringContaining('gradient')]);
+  await expect(shelf).toContainText('X 88.34–142.71');await expect(study.locator('[data-projection]')).toHaveCount(0);
+  await button('Next shelf').click();await expect(shelf).toContainText('3 of 5 positions');
+  await button('Focus shelf').click();await expect(button('Show whole layer')).toBeVisible();
+  await button('Expand layer preview').click();
+  await expect(page.getByRole('dialog').getByText(/3 of 5 positions/)).toBeVisible();await page.keyboard.press('Escape');
+  await button('111').click();await expect(shelf).toContainText('11 of 22 positions');
+  await expect(shelf).toContainText('Proposed rib 12');await expect(shelf).toContainText('gap 0.298 mm');
+  await button('Next rib position').press('Enter');await expect(shelf).toContainText('Rib X 25.55–26.45');
+  await button('Focus shelf').click();await button('Add this rib').click();await saved();
+  await expect(shelf).toContainText('Selected rib 13');await expect(shelf).toContainText('12 of 22 positions');
+  await study.locator('.layer-view').screenshot({path:info.outputPath('focus.png'),scale:'css'});
+  const edited=await download('edited');
+  await button('Undo support edit').click();await expect(shelf).toContainText('Proposed rib 13');
+  expect(await download('undo')).toBe('ef2ab9fc25d654356c482ce466a1a881487822119b057efbe2b89d3af9d69f44');
+  await button('Add this rib').click();await saved();await page.reload();await page.click('#edit');
+  if (!await study.evaluate(el=>el.open)) await study.locator('> summary').click();
+  await button('111').click();await expect(shelf).toContainText('12 of 22 positions');
+  expect(await download('reopened')).toBe(edited);
+  const comparison=shelf.locator('.slice-contact');
+  await comparison.locator('summary').click();
+  const picker=comparison.getByLabel('Choose sliced G-code');
+  await picker.setInputFiles({name:'relative.gcode',mimeType:'text/plain',buffer:Buffer.from('G91')});
+  await expect(comparison.getByRole('alert')).toContainText('PrusaSlicer');
+  await expect(comparison.locator('table')).toHaveCount(0);
+  await button('Next shelf').click();await expect(comparison.getByRole('alert')).toHaveCount(0);
+  await study.getByRole('checkbox').uncheck();await expect(shelf).toContainText('Turn on removable supports');
+  expect(await download('plain',true)).toBe('808b7efa842cabc994f875c1fdf4d9bd834df1a7b56db3f83fa7874252040bab');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+});

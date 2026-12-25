@@ -7,6 +7,10 @@ const poses = [
   ['Front down', [1,-3,2]], ['Back down', [1,3,-2]],
 ];
 
+export function poseBounds(bounds,index) {
+  return poses[index][1].map(n=>bounds[Math.abs(n)-1]);
+}
+
 export function triangles(bytes) {
   const view=new DataView(bytes);
   const points=new Float32Array(view.getUint32(80,true)*9);
@@ -16,14 +20,24 @@ export function triangles(bytes) {
   return points;
 }
 
+export function sectionHeight(pose,layer,step) {
+  return ((layer-1)*step+Math.min(layer*step,pose.bounds[2]))/2;
+}
+
+export function layerAbove(pose,height,step) {
+  const layer=Math.floor(height/step)+1;
+  return sectionHeight(pose,layer,step)<=height?layer+1:layer;
+}
+
 export function comparePoses(points,profile) {
   const low=[Infinity,Infinity,Infinity],high=low.map(n=>-n);
   for (let i=0;i<points.length;i++) {
     const a=i%3;
     low[a]=Math.min(low[a],points[i]); high[a]=Math.max(high[a],points[i]);
   }
-  const options=poses.map(([label,axes])=>{
-    const bounds=axes.map(n=>high[Math.abs(n)-1]-low[Math.abs(n)-1]);
+  const spans=high.map((n,i)=>n-low[i]);
+  const options=poses.map(([label,axes],index)=>{
+    const bounds=poseBounds(spans,index);
     const {fit}=bedFit(bounds,profile);
     const [x,y,z]=axes;
     const basis=fit==='rotate'?[-y,x,z]:axes;
@@ -31,6 +45,7 @@ export function comparePoses(points,profile) {
     const origin=basis.map(n=>n>0?low[n-1]:-high[-n-1]);
     return {label,basis,bounds,origin,fit,contact:0,overhang:0,layers:Math.ceil(bounds[2]/profile.layer)};
   });
+  const undersides=options.map(()=>new Map());
   // Count steep downward projected area above the bed, not all sloped faces.
   for (let i=0;i<points.length;i+=9) {
     const [x,y,z,b,c,d,e,f,g]=points.subarray(i,i+9);
@@ -39,12 +54,27 @@ export function comparePoses(points,profile) {
     for (let a=0;a<3;a++) {
       if (Math.abs(normal[a])<=threshold) continue;
       const positive=normal[a]>0;
-      const pose=options[[2,4,0][a]+Number(positive)];
+      const index=[2,4,0][a]+Number(positive);
+      const pose=options[index];
       const bed=positive?high[a]:low[a];
       const onBed=[0,3,6].every(k=>points[i+a+k]===bed);
-      pose[onBed?'contact':'overhang']+=Math.abs(normal[a])/2;
+      const area=Math.abs(normal[a])/2;
+      pose[onBed?'contact':'overhang']+=area;
+      // Sample the model, not rib tops. A saved edit can remove every rib
+      // under a shelf. A slice just above it still deserves inspection.
+      const plane=points[i+a];
+      if (onBed || plane!==points[i+a+3] || plane!==points[i+a+6]) continue;
+      const height=Math.abs(plane-bed);
+      const layer=layerAbove(pose,height,profile.layer);
+      if (layer>pose.layers) continue;
+      const areas=undersides[index];
+      areas.set(layer,(areas.get(layer)??0)+area);
     }
   }
+  options.forEach((pose,i)=>{
+    const areas=undersides[i];
+    pose.undersides=[...areas.keys()].sort((a,b)=>areas.get(b)-areas.get(a)||a-b).slice(0,5).sort((a,b)=>a-b);
+  });
   // Prefer a flat contact patch, then low support exposure and a short build.
   const score=p=>p.overhang/(p.bounds[0]*p.bounds[1])+.25*p.bounds[2]/Math.max(...p.bounds)
     +.25/(1+p.contact/(profile.nozzle**2*10));
@@ -57,7 +87,7 @@ export function orientPoint(point,{basis,origin}) {
 }
 
 // Join intersections by shared mesh edge rather than rounded screen coordinates.
-export function section(points,pose,height) {
+export function section(points,pose,height,contour) {
   const axis=Math.abs(pose.basis[2])-1;
   const plane=(height+pose.origin[2])*Math.sign(pose.basis[2]);
   const links=new Map();
@@ -73,11 +103,12 @@ export function section(points,pose,height) {
       if (!links.has(key)) {
         const t=(plane-points[u+axis])/(points[v+axis]-points[u+axis]);
         const [x,y]=orientPoint([0,1,2].map(j=>points[u+j]+t*(points[v+j]-points[u+j])),pose);
-        links.set(key,{xy:`${x},${pose.bounds[1]-y}`,neighbors:[]});
+        links.set(key,{x,y,neighbors:[]});
       }
       ends.push(links.get(key));
     }
     ends[0].neighbors.push(ends[1]); ends[1].neighbors.push(ends[0]);
+    if (contour) contour.push([ends[0].x,ends[0].y,ends[1].x,ends[1].y]);
   }
   const path=[];
   for (const start of links.values()) {
@@ -86,7 +117,7 @@ export function section(points,pose,height) {
     do {
       if (node.seen || node.neighbors.length!==2) throw Error('Open contour');
       node.seen=true;
-      path.push(prev?'L':'M',node.xy);
+      path.push(prev?'L':'M',`${node.x},${pose.bounds[1]-node.y}`);
       [prev,node]=[node,node.neighbors.find(n=>n!==prev)??start];
     } while (node!==start);
     path.push('Z');

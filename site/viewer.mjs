@@ -1,5 +1,6 @@
 import { buildSculpture } from './masks.mjs';
-import { autosave, detachProject, unsaved } from './library.jsx';
+import { autosave, detachProject, rememberSetup, resumeProject, unsaved } from './library.jsx';
+import { cacheLayouts, pendingForProject, reloadSetup } from './support-layouts.mjs';
 import { artworkURL, readArtwork } from './artwork.mjs';
 import { showTransport, showWorkbench } from './workbench.jsx';
 import { showPairs } from './pairs.jsx';
@@ -48,6 +49,7 @@ const camera = { yaw: 32, pitch: 19, zoom: 1 };
 let settings, model;
 let displayedRevision, displayedWords;
 let savedWork, exampleName, projectKey, drafts = [{},{}];
+let setup=reloadSetup(history.state?.doubletakeReturn?.exampleName);
 let customized = false;
 function customize() {
   if (exampleName && !customized) {
@@ -250,8 +252,10 @@ function tryAddress(url,checkpoint) {
 function writeAddress(url, attempt = 0) {
   clearTimeout(addressRetry);
   const before = location.href;
-  const checkpoint = savedWork && {url:savedWork.url,exampleName,customized};
+  // A broken artwork link can lead to an example without a return address.
+  const checkpoint = exampleName && {url:savedWork?.url ?? null,exampleName,customized};
   addressStale = !tryAddress(url,checkpoint);
+  if (!addressStale && before!==location.href && (setup.layouts.length || setup.legacy)) cacheLayouts(setup.layouts,setup.legacy,exampleName);
   if (!addressStale || attempt === 3) return;
   addressRetry = setTimeout(() => {
     // Later writes and navigation cancel this timer. A restored legacy
@@ -262,10 +266,14 @@ function writeAddress(url, attempt = 0) {
   }, [1000, 5000, 25000][attempt]);
 }
 
-function saveProject() {
+function saveProject(supportDescription) {
   editNumber++;
   deferredSave=null;
-  if (invalidLink || exampleName) return;
+  if (invalidLink) return;
+  if (exampleName) {
+    if (supportDescription) rememberSetup(setup,capture(),supportDescription);
+    return;
+  }
   // A post proposal starts only on an accepted mesh. capture() contains
   // the committed posts, never pendingPosts or postPreview.recipe. Keep
   // saving appearance edits even if the proposal is later abandoned.
@@ -274,7 +282,7 @@ function saveProject() {
     unsaved();
     return;
   }
-  autosave(capture());
+  autosave(capture(),false,supportDescription,setup.legacy,()=>addressStale && !exampleName ? location.href : undefined);
 }
 
 function saveSettings(action) {
@@ -286,14 +294,19 @@ function saveSettings(action) {
 }
 
 function capture() {
-  return {settings:{...settings},art:[...art],drafts:drafts.map((d,i)=>({artwork:art[i] ?? d.artwork})),posts,linked};
+  return {settings:{...settings},art:[...art],drafts:drafts.map((d,i)=>({artwork:art[i] ?? d.artwork})),posts,linked,
+    ...(setup.layouts.length?{layouts:setup.layouts}:{})};
 }
 
-function openProject(design,id) {
+function projectURL(design) {
   const url=artworkURL(settingsURL(location.href,design.settings),design.art);
   url.searchParams.delete('posts');
   if (design.posts) url.searchParams.set('posts',design.posts);
-  if (!tryAddress(url,null)) return false;
+  return url;
+}
+
+function openProject(design,id) {
+  if (!tryAddress(projectURL(design),null)) return false;
   clearTimeout(addressRetry);
   cancelMotion();
   clearPosts();
@@ -301,6 +314,8 @@ function openProject(design,id) {
   projectKey=id;
   invalidLink=addressStale=customized=false;
   ({settings,art,drafts,posts,linked}=design);
+  setup={layouts:design.layouts??[],legacy:pendingForProject(id)};
+  cacheLayouts(setup.layouts,setup.legacy);
   // Only validated recipes enter the library. A transient worker failure
   // cannot invalidate that provenance or prevent saving a finish change.
   acceptedPosts=posts;
@@ -450,6 +465,23 @@ function refreshEditor() {
   const finished=finishedModel();
   showWorkbench({
     finished,
+    setup,saveLayouts(owner,layouts,recovery,supportDescription,confirmOnly=false) {
+      if (owner!==setup || atRevision!==revision || finished!==finishedModel()) return false;
+      if (confirmOnly) {
+        if (exampleName && layouts===setup.layouts) rememberSetup(setup,capture(),supportDescription);
+        return true;
+      }
+      if (recovery) setup={layouts,legacy:[...recovery.overflow,...setup.legacy.filter(item=>JSON.parse(item.key)[1]!==recovery.mesh)]};
+      else setup.layouts=layouts;
+      const cached=cacheLayouts(layouts,setup.legacy,exampleName);
+      if (exampleName && !customized) {
+        customize();
+        writeAddress(shareURL());
+      }
+      saveProject(supportDescription);
+      refreshEditor();
+      return cached;
+    },
     mediaCurrent:()=>finished && finished===finishedModel() && atEdit===editNumber && atRevision===revision,
     capture:snapshot.url ? capture : null, restore:(design,id)=>canRestore() && openProject(design,id),
     dimensions: preparedPrint.dimensions,
@@ -643,8 +675,10 @@ function initialSettings(search) {
   return initial;
 }
 
-function restoreSettings() {
+function restoreSettings(returning=false) {
   detachProject();
+  if (revision) setup=returning===true?reloadSetup():{layouts:[]};
+  if (!setup.legacy) cacheLayouts(setup.layouts,undefined,history.state?.doubletakeReturn?.exampleName);
   projectKey=null;
   savedWork = exampleName = null;
   customized = false;
@@ -653,9 +687,13 @@ function restoreSettings() {
     const target = new URL(checkpoint.url);
     if (target.origin===location.origin && target.pathname===location.pathname) {
       savedWork = {url:target.href};
-      exampleName = checkpoint.exampleName;
-      customized = checkpoint.customized;
     }
+  }
+  if (savedWork || checkpoint?.url===null) {
+    exampleName = checkpoint.exampleName;
+    // A reload can interrupt the history retry after the tab saved edits.
+    // Examples start with no layouts, so a recovered setup is itself an edit.
+    customized = checkpoint.customized || setup.layouts.length>0;
   }
   drafts = [{},{}];
   clearTimeout(addressRetry);
@@ -703,8 +741,12 @@ function returnToWork() {
   savedWork = exampleName = null;
   customized = false;
   edit.focus();
-  if (!previous.settings) return restoreSettings();
-  ({settings,art,posts,acceptedPosts,linked,inspecting,drafts} = previous);
+  if (!previous.settings) {
+    restoreSettings(true);
+    return resumeSavedWork();
+  }
+  ({settings,art,posts,acceptedPosts,linked,inspecting,drafts,setup} = previous);
+  cacheLayouts(setup.layouts,setup.legacy);
   Object.assign(camera,previous.camera);
   revision++;
   refreshModel();
@@ -712,10 +754,11 @@ function returnToWork() {
 }
 
 function example(pair, options = examples[pair] ?? {}) {
-  if (customized && !window.confirm('Replace your edits to this example? Your original work will still be available.')) return;
+  if (customized && !window.confirm('Replace your edits to this example?'+(savedWork?' Your original work will still be available.':''))) return;
   customized = false;
-  if (!invalidLink && !savedWork) {
-    savedWork = {settings:{...settings},art,posts,acceptedPosts,linked,inspecting,drafts,camera:{...camera},url:addressStale?shareURL().href:location.href};
+  if (!invalidLink && !exampleName && !savedWork) {
+    savedWork = {settings:{...settings},art,posts,acceptedPosts,linked,inspecting,drafts,setup,camera:{...camera},url:addressStale?shareURL().href:location.href};
+    cacheLayouts(setup.layouts,setup.legacy,false,savedWork.url);
   }
   // Reset from the original work, never from edits to the last example.
   if (savedWork) {
@@ -724,6 +767,8 @@ function example(pair, options = examples[pair] ?? {}) {
     linked = savedWork.linked ?? false;
   }
   exampleName = pair;
+  setup={layouts:[]};
+  cacheLayouts([],undefined,true);
   drafts = [{},{}];
   clearPosts();
   invalidLink = false;
@@ -972,8 +1017,20 @@ reducedMotion.addEventListener('change', () => {
   }
   requestRender();
 });
-window.addEventListener('popstate', restoreSettings);
+window.addEventListener('popstate', () => restoreSettings());
 new ResizeObserver(requestRender).observe(stage);
 const projectionObserver = new ResizeObserver(refreshProjections);
 for (const canvas of [...proofs, ...projectionCanvases]) projectionObserver.observe(canvas);
 restoreSettings();
+function resumeSavedWork() {
+  // Reloading an example must leave the original pointer for Return to my work.
+  if (exampleName) return;
+  const initialSetup=setup,initialRevision=revision,initialEdit=editNumber;
+  resumeProject(invalidLink?[]:setup.layouts,(design,id,staleAddress)=>{
+    if (setup!==initialSetup || revision!==initialRevision || editNumber!==initialEdit || exampleName ||
+        postPreview || pendingPosts!==null || document.querySelector('[role="dialog"]') ||
+        (!staleAddress && exportKey(projectURL(design))!==exportKey(shareURL()))) return false;
+    return openProject(design,id);
+  });
+}
+resumeSavedWork();

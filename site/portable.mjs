@@ -1,9 +1,10 @@
 import { size } from './ink.mjs';
 import { buildSculpture, maskHeight, maskWidth } from './masks.mjs';
 import { readSettings } from './settings.mjs';
+import { readLayouts, maxCandidates } from './support-layouts.mjs';
 
 const format = 'doubletake-project';
-const version = 1;
+const originalVersion = 1, layoutVersion = 2;
 const prefix = new TextEncoder().encode('DOUBLETK');
 const headerOffset = prefix.length + 4;
 const headerLimit = 64 * 1024;
@@ -99,7 +100,7 @@ function picture(item, codec) {
 }
 
 function designFrom(value, codec, writing = false) {
-  record(value, ['settings', 'art', 'drafts', 'linked', 'posts']);
+  record(value, ['settings', 'art', 'drafts', 'linked', 'posts', 'layouts']);
   const settings = settingsFrom(value.settings);
   const { linked, posts } = value;
   check(typeof linked === 'boolean');
@@ -118,7 +119,17 @@ function designFrom(value, codec, writing = false) {
     check(!art[index]);
     return {artwork: picture(draft.artwork, codec)};
   });
-  return {settings, art, drafts, posts, linked};
+  const design={settings, art, drafts, posts, linked};
+  if (value.layouts!==undefined) {
+    const layouts=readLayouts(value.layouts,writing?ids=>ids:codec.selection);
+    // Keep the bounded manifest small. Store selections after the pixel
+    // planes, preserving insertion order (and an explicit empty selection).
+    if (writing) for (const layout of layouts) {
+      for (const [pose,ids] of Object.entries(layout.poses)) layout.poses[pose]=codec.selection(ids);
+    }
+    if (layouts.length) design.layouts=layouts;
+  }
+  return design;
 }
 
 // The versioned UTF-8 manifest describes fixed-size raw pixel planes stored in
@@ -127,6 +138,12 @@ function designFrom(value, codec, writing = false) {
 export function writeProject(design, name = '') {
   const parts = [];
   const codec = {
+    selection(ids) {
+      const data=new DataView(new ArrayBuffer(ids.length*4));
+      ids.forEach((id,i)=>data.setUint32(i*4,id));
+      parts.push(data.buffer);
+      return ids.length;
+    },
     image(image, square) {
       check(image?.data instanceof Uint8ClampedArray && (image.colorSpace === undefined || image.colorSpace === 'srgb'));
       const {width, height, data} = image;
@@ -141,7 +158,8 @@ export function writeProject(design, name = '') {
       return true;
     },
   };
-  const manifest = {format, version, name: projectName(name), design: designFrom(design, codec, true)};
+  const encoded=designFrom(design,codec,true);
+  const manifest = {format, version:encoded.layouts?layoutVersion:originalVersion, name: projectName(name), design:encoded};
   const header = new TextEncoder().encode(JSON.stringify(manifest));
   const lead = new Uint8Array(headerOffset);
   lead.set(prefix);
@@ -167,7 +185,8 @@ export async function readProject(file) {
   } catch { check(false); }
   record(manifest, ['format', 'version', 'name', 'design']);
   check(manifest.format === format);
-  if (manifest.version !== version) throw new Error('This Doubletake project file uses an unsupported version.');
+  const expected=manifest.design?.layouts!==undefined?layoutVersion:originalVersion;
+  if (manifest.version !== expected) throw new Error('This Doubletake project file uses an unsupported version.');
   function take(ArrayType, length) {
     check(offset + length <= buffer.byteLength);
     // Keep each plane independent when the editor stores it in IndexedDB.
@@ -176,6 +195,12 @@ export async function readProject(file) {
     return bytes;
   }
   const codec = {
+    selection(count) {
+      check(Number.isInteger(count) && count>=0 && count<=maxCandidates && offset+count*4<=buffer.byteLength);
+      const data=new DataView(buffer,offset,count*4);
+      offset+=count*4;
+      return Array.from({length:count},(_,i)=>data.getUint32(i*4));
+    },
     image(image, square) {
       record(image, ['width', 'height']);
       const {width, height} = image;

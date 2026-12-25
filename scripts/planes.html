@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Doubletake · Sliced paths</title>
+<style>
+body{margin:auto;padding:24px 5vw;max-width:900px;background:#faf9f5;color:#242824;font:16px/1.5 system-ui;font-variant-numeric:tabular-nums}
+h1{letter-spacing:-.04em;margin:0 0 16px;font-size:clamp(26px,5vw,38px)}
+select,button{font:inherit;color:inherit;background:white;border:1px solid #b7bab2;border-radius:8px;min-height:44px;padding:6px 10px}
+select{display:block;width:100%;margin:6px 0}button{cursor:pointer}button[aria-pressed=true]{background:#242824;color:white}
+nav{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 18px}
+article{border-top:1px solid #c8ccc4;padding:14px 0;display:grid;gap:6px 16px;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr)}
+strong{overflow-wrap:anywhere}p{margin:6px 0 14px}small{display:block;color:#545a51;font-size:14px}
+meter{width:100%;display:block;height:18px;accent-color:#19715d}meter::-webkit-meter-optimum-value{background:#19715d}
+aside{color:#944312;font-weight:600}svg{width:100%;height:130px}footer{border-top:1px solid #c8ccc4;padding-top:14px}
+@media(max-width:600px){article{grid-template-columns:1fr}body{padding:16px}}
+</style>
+<header>Doubletake / Print Check</header>
+<h1>Compare sliced paths</h1>
+<label>Preview layer and move<select id="target"></select></label>
+<p id="height"></p>
+<svg id="map" aria-label="Reference move over model geometry" role="img"><path fill="#a5d5c4" fill-rule="evenodd"/><line stroke="#222" stroke-width="3" vector-effect="non-scaling-stroke"/><circle fill="#a34318"/></svg>
+<p id="legend"></p>
+<b>Check below at Z (mm)</b>
+<nav aria-label="Lower extrusion height"></nav>
+<main aria-live="polite"></main>
+<footer>Each row uses the longest move of the chosen type by midpoint. Confirm model, orientation and edits yourself. Counts use nominal bead widths at 1,001 points along that move. Any path includes ribs, model and generated supports. Ends refer to any path. A Z difference isn’t an air gap. These projections do not prove adhesion, stability or removal. Keep all slicer warnings.</footer>
+<script>
+const {views,w,d}=/*DATA*/;
+const get=s=>document.querySelector(s),target=get('select'),nav=get('nav'),main=get('main');
+const mm=n=>n.toFixed(3),xy=(a,b)=>`${mm(a)}, ${mm(b)}`;
+function add(parent,tag,text){
+  const node=document.createElement(tag);node.textContent=text;parent.append(node);return node;
+}
+function show(view,z){
+  for(const button of nav.children) button.setAttribute('aria-pressed',Number(button.textContent)===z);
+  main.replaceChildren();
+  for(const {move,name,matches,same} of view.rows){
+    const item=add(main,'article',''),info=add(item,'div','');
+    add(info,'strong',name);
+    if(!matches) add(info,'aside','Check placement: contour mismatch or insufficient outer paths.');
+    if(!move){add(item,'span','No matching move');continue}
+    if(!same) add(info,'aside','Different or missing reference move. Compare coordinates first.');
+    add(info,'small',`Line ${move.line} · ${mm(move.length)} mm`);
+    add(info,'small',`${xy(move.a,move.b)} → ${xy(move.x,move.y)}`);
+    const row=move.rows.find(r=>r.z===z);
+    if(!row){add(item,'span',`No extrusion plane at Z${z}`);continue}
+    const result=add(item,'div','');
+    add(result,'strong',`${row.count} / 1,001 · any path`);
+    const meter=add(result,'meter','');meter.max=1001;meter.value=row.count;meter.setAttribute('aria-label','Hits on any path');
+    add(result,'small',`Generated support: ${row.generated} · Ends: ${row.start?row.end?'both':'start only':row.end?'end only':'neither'}`);
+  }
+}
+function select(){
+  const view=views[target.selectedIndex],m=view.rows[0].move;
+  get('#height').textContent=(view.z?`Shelf ${mm(view.z)} mm · `:'')+`Preview section ${mm(view.height)} mm · Slicer Z${mm(view.layer/5)} mm`;
+  const svg=get('svg');svg.style.display=m?'block':'none';
+  if(m){
+    const x=m.a-(220-w)/2,y=(220+d)/2-m.b;
+    get('path').setAttribute('d',view.path);
+    const attrs=(tag,values)=>Object.entries(values).forEach(([k,v])=>get(tag).setAttribute(k,v));
+    attrs('line',{x1:x,y1:y,x2:x+m.x-m.a,y2:y+m.b-m.y});attrs('circle',{cx:x,cy:y,r:1});
+    const b=svg.getBBox();svg.setAttribute('viewBox',`${b.x-2} ${b.y-2} ${b.width+4} ${b.height+4}`);
+  }
+  get('#legend').textContent=m?'First file only. Dot marks the start. Length is not unsupported span.':'No matching move in the first file.';
+  nav.replaceChildren();
+  for(const z of view.levels) add(nav,'button',z).onclick=()=>show(view,z);
+  show(view,view.levels.find(z=>z===(view.layer-1)/5));
+}
+for(const view of views) add(target,'option',view.label);
+target.onchange=select;select();
+</script>
+</html>

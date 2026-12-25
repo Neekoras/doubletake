@@ -10,7 +10,7 @@ import { Preflight } from './preflight.jsx';
 import { LayerStudy } from './layer-study.jsx';
 import { Video } from './video.jsx';
 import { Product,ExactSize,Optimize } from './making.jsx';
-import { Library, SaveStatus } from './library.jsx';
+import { Library, SaveStatus, setHistoryPrinter } from './library.jsx';
 import { examples } from './examples.mjs';
 import { Alignment } from './align.jsx';
 import { Button } from '@/components/ui/button';
@@ -223,7 +223,7 @@ function PrintAdvice({report,factor,nozzle}) {
   </div>;
 }
 
-function PrintCheck({ settings, update, print, inspect, dimensions,art,revision,url,finished,mediaCurrent }) {
+function PrintCheck({ settings, update, print, inspect, dimensions,art,revision,url,finished,mediaCurrent,setup,saveLayouts,exampleName }) {
   const [nozzle,setNozzle]=useState(savedNozzle);
   const belowReference=mm=>mm<nozzle-1e-8;
   function onNozzle(value) {
@@ -231,6 +231,7 @@ function PrintCheck({ settings, update, print, inspect, dimensions,art,revision,
     try { localStorage.setItem(nozzleKey,String(value)); } catch { /* Keep this session usable. */ }
   }
   const printer=usePrinter(nozzle,onNozzle);
+  useLayoutEffect(()=>setHistoryPrinter(printer.profile,finished,print.factor),[printer.profile,finished,print.factor]);
   const report=useSections(settings.smooth?finished:print.sample);
   const [inches,setInches]=useState(false);
   const focusPost = useRef(false);
@@ -315,7 +316,7 @@ function PrintCheck({ settings, update, print, inspect, dimensions,art,revision,
           ? `At ${suggestion}%, the narrowest XY run is ${(dimensions.narrowest * suggestion / 100).toFixed(3)} mm. Check bed fit and the layer preview.`
           : `Even at 500%, the narrowest XY run is below ${nozzle} mm. Try thicker strokes or simpler shapes.`}
       </FieldDescription>}
-      {print.sample && !print.unsafeScale && <LayerStudy model={print.sample} factor={factor} profile={printer.profile} mediaCurrent={mediaCurrent}/>}
+      {print.sample && !print.unsafeScale && <LayerStudy model={print.sample} factor={factor} profile={printer.profile} mediaCurrent={mediaCurrent} setup={setup} saveLayouts={saveLayouts} exampleName={exampleName}/>}
       {print.sample && <PrintAdvice report={report} factor={factor} nozzle={nozzle}/>}
       {print.sample && <Printer model={print.sample} factor={factor} printer={printer} unsafe={print.unsafeScale}/>}
       <FieldDescription>{settings.smooth ? 'Exact grid runs and grid repairs are available in Pixel mode.' : 'Bed contact measures the STL footprint. Check adhesion, overhangs and supports in your slicer.'}</FieldDescription>
@@ -393,9 +394,10 @@ function Actions({ snapshot, currentShare, download, downloadLoop, canExport, un
   return <>
     <div className="actions">
       <Button id="share" variant="outline" disabled={!url} onClick={share}><Copy data-icon="inline-start" />Copy link</Button>
-      <Button id="export" disabled={!!busy || !canExport || !!unsafeScale} onClick={()=>save()}><Download data-icon="inline-start" />Download STL</Button>
+      <Button id="export" aria-describedby="standard-print-files" disabled={!!busy || !canExport || !!unsafeScale} onClick={()=>save()}><Download data-icon="inline-start" />Download STL</Button>
     </div>
-    <Button id="three-mf" className="mt-2 w-full" variant="outline" disabled={!!busy || !canExport || !!unsafeScale} onClick={()=>save('3MF')}><Download/>Download 3MF</Button>
+    <Button id="three-mf" aria-describedby="standard-print-files" className="mt-2 w-full" variant="outline" disabled={!!busy || !canExport || !!unsafeScale} onClick={()=>save('3MF')}><Download/>Download 3MF · upright only</Button>
+    <FieldDescription id="standard-print-files">STL and 3MF here omit supports. For your orientation and ribs, download from Print Check → Orientation &amp; layer preview.</FieldDescription>
     {busy && fileName && <p role="status" className="mt-2 text-sm [overflow-wrap:anywhere]">Exporting <strong>{fileName}</strong> as it was when you started.</p>}
     {busy && busy!=='GIF' && <Button className="mt-2 w-full" variant="outline" onClick={()=>pending.current?.abort()}>Cancel {busy} export</Button>}
     <Button id="proof-sheet" className="mt-2 w-full" variant="outline" disabled={!!busy || !canExport} onClick={()=>save('proof sheet')}><Download/>Download proof sheet · PNG</Button>
@@ -438,7 +440,7 @@ function Workbench(props) {
     {!!props.conflicts.length && <Alignment key={props.url} settings={settings} art={props.art} conflicts={props.conflicts} apply={props.applyFixes} />}
     {!props.art.every(Boolean) && <FieldDescription id="text-help">Letters A to Z and spaces, up to {messageLimit} characters each.</FieldDescription>}
     {!props.art.some(Boolean) && <Check id="link-fonts" checked={linked} update={update}>Use the same font on both sides</Check>}
-    <Library capture={props.capture} restore={props.restore} />
+    <Library capture={props.capture} restore={props.restore} exampleLayouts={props.exampleName && props.setup.layouts.length>0} shaping={props.print.smoothing} />
     <SaveStatus />
     <details className="examples" open>
       <summary>Examples</summary>
@@ -457,7 +459,7 @@ function Workbench(props) {
         <Button variant="outline" onClick={() => example('DOUBLE/TAKE', { inspect: true })}>Double / Take</Button>
         <Button variant="outline" onClick={() => example('GOOD MORNING/GOOD NIGHT')}>Good Morning / Good Night</Button>
       </div>
-      {props.customized ? <FieldDescription role="status">Customized example. Copy a link to keep this version.</FieldDescription> : examples[props.exampleName] && <FieldDescription role="status">{examples[props.exampleName].caption}</FieldDescription>}
+      {props.customized ? <FieldDescription role="status">Customized example. In My projects, choose Save as new project to keep your edits. Shared links omit support layouts.</FieldDescription> : examples[props.exampleName] && <FieldDescription role="status">{examples[props.exampleName].caption}</FieldDescription>}
       {props.restoredCheckpoint && <FieldDescription>Return restores the fitted outlines. Source photos and editing history stayed in the previous session.</FieldDescription>}
       {props.returnToWork && <Button variant="ghost" onClick={props.returnToWork}><RotateCcw/>Return to my work</Button>}
       {props.returnBlocked && <p role="alert" className="art-warning" ref={revealReturnError}>Couldn’t return yet. Try again in a moment.</p>}
@@ -467,7 +469,7 @@ function Workbench(props) {
     <Separator />
     <PrintCheck {...props} />
     <Separator />
-    {props.addressStale && <FieldDescription role="status">The address bar is out of date. Use Copy link to save your changes before reloading.</FieldDescription>}
+    {props.addressStale && <FieldDescription role="status">The address bar is out of date. In My projects, choose Download current project before reloading.</FieldDescription>}
     {print.unsafeScale && !settings.target && <div role="alert" className="art-warning">
       The STL loses detail at {settings.printScale}%. {print.nearestScale ?
         <Button variant="outline" onClick={()=>update('printScale',print.nearestScale)}>Use {print.nearestScale}% instead</Button> : 'Try a base, adjust the shape or choose Pixel.'}

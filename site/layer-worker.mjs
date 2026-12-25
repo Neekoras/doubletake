@@ -2,6 +2,7 @@ import { exportSTL } from './model.mjs';
 import { threeMF } from './three-mf.mjs';
 import { comparePoses, orientPoint, section, triangles } from './orient.mjs';
 import { supports } from './supports.mjs';
+import { shelves } from './shelves.mjs';
 
 let bytes,points,options,printer,plans;
 self.onmessage=async({data})=>{
@@ -35,7 +36,10 @@ self.onmessage=async({data})=>{
         plans.set(index,plan);
         self.postMessage({index,plan});
       }
-      self.postMessage({id,path:section(points,pose,height)});
+      const regions=pose.undersides.includes(data.layer)
+        ?shelves(points,pose,data.layer,printer,data.supported?plans.get(index).ribs:null):undefined;
+      const contour=regions?.length?[]:undefined;
+      self.postMessage({id,path:section(points,pose,height,contour),regions,contour});
     }
   } catch { self.postMessage({error:true}); }
 };

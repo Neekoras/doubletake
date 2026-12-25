@@ -261,6 +261,22 @@ button:not([data-slot]):disabled { opacity: .58; cursor: default; }
 .print-stats dt { color: var(--muted); font-size: .75rem; }
 .print-stats dd { margin: 2px 0 0; font-size: 1.125rem; font-variant-numeric: tabular-nums; }
 .layer-view { --rib: #b75d0a; min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--controls); overflow: hidden; font-variant-numeric: tabular-nums; }
+.shelf-check { display: grid; gap: 6px; border-top: 1px solid var(--line); padding: 8px 12px 12px; background: var(--paper); font-size: .8125rem; }
+.shelf-check p + p { margin-top: 4px; }
+.shelf-check > p { color: var(--muted); }
+.shelf-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.shelf-row > :first-child { margin-right: auto; }
+.slice-contact { min-width: 0; overflow-wrap: anywhere; border-top: 1px solid var(--line); }
+.slice-contact summary { cursor: pointer; font-weight: 600; padding-block: 10px; }
+.slice-contact > :not(summary) { margin-block: 6px; }
+.slice-contact [role=alert] { color: var(--floating); }
+.slice-move { border-block-start: 1px solid var(--line); padding-top: 8px; }
+.slice-move select { display: block; width: 100%; min-height: 40px; border: 1px solid var(--line); border-radius: 6px; padding-inline: 6px; background: var(--paper); margin-top: 6px; }
+.slice-move svg { display: block; width: 100%; height: 104px; margin-block: 6px; }
+.slice-move table { width: 100%; text-align: right; font-size: .75rem; }
+.slice-move caption { text-align: left; margin-block: 6px; }
+.slice-move :is(td,th) { padding-block: 3px; border-bottom: 1px solid var(--line); }
+.slice-move tr > :first-child { text-align: left; }
 .layer-heading, .layer-key, .layer-scrub { display: flex; align-items: center; gap: 6px; padding: 0 6px; }
 .layer-heading { min-height: 44px; padding-left: 12px; }
 .layer-heading span { margin-left: auto; font-size: .8125rem; color: var(--muted); }
@@ -281,7 +297,7 @@ button:not([data-slot]):disabled { opacity: .58; cursor: default; }
 .layer-key { flex-wrap: wrap; gap: 4px 14px; padding: 10px 12px 0; font-size: .75rem; }
 .layer-key span { display: flex; align-items: center; gap: 6px; }
 .layer-key span::before { content: ''; flex: none; width: 10px; height: 10px; border-radius: 2px; background: var(--accent); }
-.layer-key span + span::before { background: repeating-linear-gradient(90deg,var(--rib) 0 2px,transparent 2px 4px); }
+.layer-key > span ~ span::before { background: repeating-linear-gradient(90deg,var(--rib) 0 2px,transparent 2px 4px); }
 .layer-scrub [data-slot=slider-range] { background: var(--accent); }
 .layer-scrub [data-slot=slider-thumb] { width: 16px; height: 16px; border-width: 2px; }
 .layer-dialog { width: min(94vw, 860px); max-width: 94vw; max-height: 96dvh; overflow-y: auto; background: var(--paper); gap: 8px; }
